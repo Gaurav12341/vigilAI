@@ -8,3 +8,5 @@ contracts/generated
 *.md
 uv.lock
 package-lock.json
+# Raw acceptance/eval results are recorded evidence: never reformatted.
+docs/acceptance/

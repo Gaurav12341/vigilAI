@@ -33,10 +33,10 @@ public sealed class OrchestratorOptions
     public int MaxStepsPerIncident { get; set; } = 80;
 
     [Range(1, 50)]
-    public int MaxToolCalls { get; set; } = 10;
+    public int MaxToolCalls { get; set; } = 6;
 
     [Range(1000, 1_000_000)]
-    public int MaxLlmTokens { get; set; } = 120_000;
+    public int MaxLlmTokens { get; set; } = 60_000;
 
     /// <summary>How often the investigate step polls the agent task (A2A tasks/get).</summary>
     [Range(100, 60_000)]

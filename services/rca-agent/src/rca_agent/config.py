@@ -23,6 +23,6 @@ class Settings:
             # LiteLLM model group with provider failover (deploy/litellm/config.yaml).
             llm_model=os.environ.get("LLM_MODEL", "vigil-default"),
             llm_timeout_seconds=float(os.environ.get("LLM_TIMEOUT_SECONDS", "90")),
-            confidence_threshold=float(os.environ.get("RCA_CONFIDENCE_THRESHOLD", "0.85")),
+            confidence_threshold=float(os.environ.get("RCA_CONFIDENCE_THRESHOLD", "0.8")),
             public_url=os.environ.get("PUBLIC_URL", "http://localhost:8001"),
         )

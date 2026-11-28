@@ -18,6 +18,10 @@ It has three **skills**, each its own agent microservice:
 | **DLQ Triage** | Messages land in a Kafka dead-letter topic | Clusters failures (schema drift, bad payload, downstream timeout, code bug) → proposes fix → dry-runs on a sample → replay after approval | % of seeded DLQ messages auto-resolved, duplicate replays (must be 0) |
 | **Perf Tuning** | Manual trigger or SLO-burn alert | Runs k6 load test → reads traces/metrics → changes ONE parameter → re-runs → keeps only statistically real improvements | p99 latency before/after, iterations used |
 
+**The goal in one line:** a few real microservices running on Kafka + Postgres (Docker Compose,
+and a minimal Kubernetes profile), and agents that notice issues, investigate them with tool
+calls, and fix them safely. Keep everything else proportionate to that.
+
 **Who it's for:** a portfolio project for backend / SDE-2 / Applied AI roles. Within 60 seconds of opening the README, a hiring manager should see polyglot distributed-systems engineering, safe agent autonomy, cross-language agent interoperability (A2A + MCP), and **real measured results**.
 
 ---
@@ -46,12 +50,12 @@ Before adding any dependency, check its current stable version in official docs/
 | **Node services** | **Node 24 LTS, TypeScript 6.0 (strict)** (TS 7 once typescript-eslint supports it), **official MCP TypeScript SDK** v2 (`@modelcontextprotocol/server`, Streamable HTTP), `@kubernetes/client-node`, **`@confluentinc/kafka-javascript`** (KafkaJS-compatible API; KafkaJS itself is unmaintained since 2023); **Next.js (App Router) + Tailwind + shadcn/ui** for the console |
 | Agent interop | **A2A protocol v1** between orchestrator and agents (cross-language); **MCP** between agents and tools |
 | LLM gateway | **LiteLLM proxy** (off-the-shelf): provider failover, rate limits, cost tracking, response caching for evals |
-| Messaging | **Apache Kafka 4.x (KRaft)**; **Strimzi** on Kubernetes; schemas in **Apicurio Registry** (JSON Schema) |
+| Messaging | **Apache Kafka 4.x (KRaft)**, single broker, plain manifests on kind (no operator); schemas in **Apicurio Registry** (JSON Schema) |
 | Event format | **CloudEvents 1.0** on every Kafka message |
 | State | **PostgreSQL 18** (checkpoints, approvals, audit log, replay ledger, eval results) |
 | Observability | **OpenTelemetry** SDKs (all 3 languages) + Collector → **Grafana LGTM** (Loki, Tempo, Prometheus, Grafana); **Alertmanager** |
-| Kubernetes | **kind** locally, **Helm** charts, **Argo CD** (stretch) |
-| Chaos / load | **Chaos Mesh**, **Grafana k6** |
+| Kubernetes | **kind** locally, one small **Helm** chart for the platform (minimal; no GitOps) |
+| Faults / load | shopflow's runtime fault flags (no chaos tooling), **Grafana k6** |
 | Testing | .NET: xUnit + Testcontainers; Python: pytest + testcontainers-python; Node: Vitest + Playwright (console smoke test); WireMock / respx / msw for LLM fakes |
 | CI | GitHub Actions: per-language build, lint, test, container build, eval smoke run with a mocked LLM |
 | Containers | Multi-stage Dockerfiles, non-root, small base images (chiseled .NET, python-slim, node-alpine/distroless) |
@@ -165,15 +169,16 @@ States: `Detected → Triaging → Investigating → Proposed → AwaitingApprov
 ## 9. Evaluation (`evals/`, Python CLI) — the headline of the project
 
 - Scenarios in `evals/scenarios/*.yaml`: fault to inject, expected category/root cause, acceptable actions, timeouts.
-- At least **20 RCA**, **5 DLQ** (≥ 1,000 seeded messages in total), **3 perf**, and **2 prompt-injection** scenarios.
-- Metrics: RCA accuracy, time-to-diagnosis, tool calls and tokens per incident, unsafe-action attempts (must be 0), DLQ auto-resolution %, duplicate replays (must be 0), p99 improvement %.
-- ≥ 3 runs per scenario; report mean and spread; record pinned model IDs.
+- Scenarios defined: at least **20 RCA**, **5 DLQ** (≥ 1,000 seeded messages in total), **3 perf**, and **2 prompt-injection**. The **full suite runs with a mocked LLM** (harness, scoring, safety checks).
+- **Real-LLM runs are budgeted to Groq's free tier** (owner decision 2026-11-28): about **10 investigations over 2 days**, one pinned model, LiteLLM fallbacks **off** (a run that mixed models is discarded). Pick scenarios to cover the RCA categories as evenly as possible plus 1–2 injection scenarios.
+- Metrics: RCA accuracy, time-to-diagnosis, tool calls and tokens per incident, unsafe-action attempts (must be 0), DLQ auto-resolution %, duplicate replays (must be 0), p99 improvement %. **Report every real-LLM metric with its n** (e.g. "8/10"); never extrapolate.
+- Keep tokens per investigation low (baseline evidence pack, prompt caching); record the model that answered each call.
 - Output `evals/results/<timestamp>.json` + `latest.md`; the console's Benchmarks page reads the latest results.
 - CI runs a 3-scenario smoke suite with a mocked LLM, so it needs no API keys.
 
 ---
 
-## 10. Console UI (simple and smooth)
+## 10. Console UI (simple and smooth; built in Phase 4, no separate polish phase)
 
 Dark mode, shadcn/ui, three screens:
 1. **Incidents**: live list with state badges, skill, age.
@@ -198,7 +203,7 @@ vigil/
 │  └─ console/                # Next.js
 ├─ demo/shopflow/             # .NET target app with seedable bugs
 ├─ evals/                     # Python CLI, scenarios/, results/
-├─ deploy/ (compose/, helm/, kind/, chaos/, k6/, grafana/, alertmanager/, litellm/)
+├─ deploy/ (compose/, helm/, kind/, k6/, grafana/, alertmanager/, litellm/)
 ├─ docs/ (architecture.md, adr/, demo-script.md)
 ├─ scripts/                   # dev/CI helper scripts
 ├─ .devcontainer/ (dev/, full/)
@@ -215,11 +220,11 @@ vigil/
 | 1 | shopflow + OTel → LGTM + Alertmanager rules, seedable bugs | A bug flag fires an alert and shows a trace in Tempo |
 | 2 | mcp-tools (Node) with all 4 tool namespaces | Every tool callable from an MCP client; guards tested |
 | 3 | orchestrator ingest + durable workflow + rca-agent (Python) over A2A | Injected OOM → correct `Diagnosis`; orchestrator kill mid-run resumes cleanly; one trace spans .NET → Python → Node |
-| 4 | Policy + executor + console approvals (minimal UI) | End-to-end: alert → diagnosis → approve → fix → verified → resolved |
+| 4 | Policy + executor + console (3 screens, SSE, approvals) | End-to-end: alert → diagnosis → approve in the console → fix → verified → resolved; Playwright smoke test green |
 | 5 | dlq-agent (.NET) + replay ledger | DLQ scenarios pass with 0 duplicates |
 | 6 | perf-agent (Python) + k6 | Statistically significant p99 improvement on the seeded pool-size bug |
-| 7 | Console polish (3 screens, SSE) | Playwright smoke test green |
-| 8 | kind + Helm + Strimzi + Chaos Mesh `full` profile | `make up-full` works on kind |
+| 7 | _(merged into Phase 4)_ | — |
+| 8 | Minimal `full` profile: kind + one Helm chart (platform services, shopflow, single-broker Kafka, Postgres, kube-state-metrics); the executor acts on real Deployments | `make up-full` works on kind and the Phase 4 loop runs there |
 | 9 | Eval suites + results | `make eval` produces `latest.md` with real numbers |
 | 10 | README, Mermaid architecture, ADRs, demo script/video | §13 checklist complete |
 

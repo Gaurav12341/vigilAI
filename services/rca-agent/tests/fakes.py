@@ -83,9 +83,18 @@ class ScriptedLlm:
     def __init__(self, answers: list[dict[str, Any] | str]) -> None:
         self._answers = list(answers)
         self.prompts: list[list[dict[str, str]]] = []
+        self.options: list[dict[str, Any]] = []
 
-    async def chat(self, messages: list[dict[str, str]], *, json_mode: bool = True) -> LlmReply:
+    async def chat(
+        self,
+        messages: list[dict[str, str]],
+        *,
+        json_mode: bool = True,
+        max_tokens: int | None = None,
+        reasoning_effort: str | None = None,
+    ) -> LlmReply:
         self.prompts.append(messages)
+        self.options.append({"max_tokens": max_tokens, "reasoning_effort": reasoning_effort})
         if not self._answers:
             raise LlmError("script exhausted")
         a = self._answers.pop(0)

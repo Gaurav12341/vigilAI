@@ -24,6 +24,7 @@ class LlmReply:
     input_tokens: int
     output_tokens: int
     finish_reason: str | None = None
+    cached_tokens: int = 0
 
     @property
     def total_tokens(self) -> int:
@@ -35,7 +36,14 @@ class LlmError(RuntimeError):
 
 
 class LlmClient(Protocol):
-    async def chat(self, messages: list[dict[str, str]], *, json_mode: bool = True) -> LlmReply: ...
+    async def chat(
+        self,
+        messages: list[dict[str, str]],
+        *,
+        json_mode: bool = True,
+        max_tokens: int | None = None,
+        reasoning_effort: str | None = None,
+    ) -> LlmReply: ...
 
 
 class LiteLlmClient:
@@ -53,15 +61,30 @@ class LiteLlmClient:
     async def aclose(self) -> None:
         await self._http.aclose()
 
-    async def chat(self, messages: list[dict[str, str]], *, json_mode: bool = True) -> LlmReply:
+    async def chat(
+        self,
+        messages: list[dict[str, str]],
+        *,
+        json_mode: bool = True,
+        max_tokens: int | None = None,
+        reasoning_effort: str | None = None,
+    ) -> LlmReply:
         body: dict[str, Any] = {"model": self._model, "messages": messages, "temperature": 0}
         if json_mode:
             body["response_format"] = {"type": "json_object"}
+        if max_tokens is not None:
+            body["max_tokens"] = max_tokens
+        if reasoning_effort is not None:
+            # gpt-oss / reasoning models: hidden reasoning tokens count as output tokens.
+            # LiteLLM drops the parameter for fallback models that don't support it.
+            body["reasoning_effort"] = reasoning_effort
         with _tracer.start_as_current_span(f"chat {self._model}", kind=SpanKind.CLIENT) as span:
             span.set_attribute("gen_ai.operation.name", "chat")
             span.set_attribute("gen_ai.provider.name", "litellm")
             span.set_attribute("gen_ai.request.model", self._model)
             span.set_attribute("gen_ai.request.temperature", 0.0)
+            if max_tokens is not None:
+                span.set_attribute("gen_ai.request.max_tokens", max_tokens)
             try:
                 response = await self._http.post("/v1/chat/completions", json=body)
             except httpx.HTTPError as e:
@@ -76,6 +99,7 @@ class LiteLlmClient:
             span.set_attribute("gen_ai.response.model", reply.model)
             span.set_attribute("gen_ai.usage.input_tokens", reply.input_tokens)
             span.set_attribute("gen_ai.usage.output_tokens", reply.output_tokens)
+            span.set_attribute("gen_ai.usage.cache_read.input_tokens", reply.cached_tokens)
             if reply.finish_reason:
                 span.set_attribute("gen_ai.response.finish_reasons", [reply.finish_reason])
             return reply
@@ -88,12 +112,14 @@ def _parse(data: dict[str, Any], requested_model: str) -> LlmReply:
     except (KeyError, IndexError, TypeError) as e:
         raise LlmError(f"unexpected LLM response shape: {json.dumps(data)[:300]}") from e
     usage = data.get("usage") or {}
+    cached = (usage.get("prompt_tokens_details") or {}).get("cached_tokens") or 0
     return LlmReply(
         content=content,
         model=str(data.get("model") or requested_model),
         input_tokens=int(usage.get("prompt_tokens") or 0),
         output_tokens=int(usage.get("completion_tokens") or 0),
         finish_reason=choice.get("finish_reason"),
+        cached_tokens=int(cached),
     )
 
 

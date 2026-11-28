@@ -86,8 +86,19 @@ up: ## Start the lite stack and register schemas
 	$(COMPOSE) up -d --wait kafka postgres apicurio litellm lgtm alertmanager
 	$(COMPOSE) up kafka-init --exit-code-from kafka-init
 	scripts/register-schemas.sh
-	$(COMPOSE) up -d --build --wait shopflow mcp-tools rca-agent orchestrator
+	$(MAKE) --no-print-directory images
+	$(COMPOSE) up -d --wait shopflow mcp-tools rca-agent orchestrator
 	@echo "Grafana :3000 · Prometheus :9090 · Tempo :3200 · Loki :3100 · Alertmanager :9093 · LiteLLM :4000 · Apicurio :8081 · shopflow :8090 · mcp-tools :8003/mcp · rca-agent :8001 · orchestrator :8080 · Kafka :9092 · Postgres :5432"
+
+# Host network for builds: in Codespaces the build sandbox lacks tcp_mtu_probing and package
+# downloads stall (docs/dev-notes.md). Compose's builder refuses network=host without extra grants.
+IMAGES := shopflow:demo/shopflow/Dockerfile mcp-tools:services/mcp-tools/Dockerfile \
+          rca-agent:services/rca-agent/Dockerfile orchestrator:services/orchestrator/Dockerfile
+.PHONY: images
+images: ## Build the service images (host network; Docker layer cache keeps it fast)
+	@for spec in $(IMAGES); do name=$${spec%%:*}; file=$${spec#*:}; \
+	  echo "building vigil/$$name:dev"; \
+	  docker build --network host -q -f $$file -t vigil/$$name:dev . >/dev/null || exit 1; done
 
 .PHONY: down
 down: ## Stop the lite stack (keeps volumes)
