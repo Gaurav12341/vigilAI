@@ -6,7 +6,7 @@ using Vigil.Orchestrator.Agents;
 namespace Vigil.Orchestrator.Tests;
 
 /// <summary>How the fake agent behaves for one incident.</summary>
-public sealed record AgentScript(int Steps = 3, bool NeverFinish = false, bool Fail = false, bool ForgetTasks = false);
+public sealed record AgentScript(int Steps = 3, bool NeverFinish = false, bool Fail = false, bool ForgetTasks = false, string? DiagnosisJson = null);
 
 /// <summary>
 /// Scripted A2A agent: each GetTask call advances the task by one step artifact; after
@@ -144,7 +144,7 @@ public sealed class FakeAgent : IAgentClient, IAgentDirectory
                     else
                     {
                         state = AgentTaskState.Completed;
-                        artifacts.Add(new AgentArtifact("diagnosis", "Diagnosis", Json(Diagnosis), new Dictionary<string, JsonElement>()));
+                        artifacts.Add(new AgentArtifact("diagnosis", "Diagnosis", Json(Script.DiagnosisJson ?? Diagnosis), new Dictionary<string, JsonElement>()));
                     }
                 }
 
@@ -168,6 +168,13 @@ public sealed class FakeAgent : IAgentClient, IAgentDirectory
         {"rootCause":"shopflow working set grows with every request until the process is OOM-killed and restarts","category":"oom","confidence":0.9,
          "evidence":[{"tool":"obs.promql_range","query":"dotnet_process_memory_working_set_bytes","finding":"monotonic growth to 356MiB, then a new instance"}],
          "proposedAction":{"action":"restart_deployment","params":{"namespace":"shopflow","deployment":"shopflow"}}}
+        """;
+
+    /// <summary>The default OOM diagnosis, proposing <paramref name="action"/> with <paramref name="paramsJson"/>.</summary>
+    public static string DiagnosisWith(string action, string paramsJson) => $$$"""
+        {"rootCause":"shopflow working set grows with every request","category":"oom","confidence":0.9,
+         "evidence":[{"tool":"obs.promql_range","query":"dotnet_process_memory_working_set_bytes","finding":"monotonic growth"}],
+         "proposedAction":{"action":"{{{action}}}","params":{{{paramsJson}}}}}
         """;
 
     private static JsonElement Json(string s)

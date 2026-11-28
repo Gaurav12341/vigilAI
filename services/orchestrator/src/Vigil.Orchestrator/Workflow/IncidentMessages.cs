@@ -14,3 +14,9 @@ public sealed record InvestigationFinished(string IncidentId, string Agent, stri
 
 /// <summary>Workflow output: where the incident ended up in this run.</summary>
 public sealed record IncidentOutcome(string IncidentId, string State, string? Reason);
+
+/// <summary>Request sent to the approval <c>RequestPort</c>: the workflow halts until a decision exists.</summary>
+public sealed record ApprovalRequested(string IncidentId, string ProposalId);
+
+/// <summary>Response to <see cref="ApprovalRequested"/>, built from the decision recorded in Postgres.</summary>
+public sealed record ApprovalResolved(string IncidentId, string ProposalId, bool Approved, string By, string Reason);

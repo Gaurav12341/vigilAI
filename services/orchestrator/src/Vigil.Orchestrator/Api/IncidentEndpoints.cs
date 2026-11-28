@@ -15,7 +15,7 @@ public static class IncidentEndpoints
             return Results.Ok(list.Select(Summary));
         });
 
-        app.MapGet("/incidents/{id}", async (string id, IncidentStore store, CancellationToken ct) =>
+        app.MapGet("/incidents/{id}", async (string id, IncidentStore store, RemediationStore remediation, CancellationToken ct) =>
         {
             var incident = await store.GetIncidentAsync(id, ct);
             if (incident is null)
@@ -26,6 +26,9 @@ public static class IncidentEndpoints
             var steps = await store.ListStepsAsync(id, ct);
             var transitions = await store.ListTransitionsAsync(id, ct);
             var task = await store.GetAgentTaskAsync(id, "investigate", ct);
+            var proposal = await remediation.GetProposalForIncidentAsync(id, ct);
+            var decision = proposal is null ? null : await remediation.GetDecisionAsync(proposal.ProposalId, ct);
+            var run = proposal is null ? null : await remediation.GetActionRunAsync(proposal.ProposalId, ct);
             return Results.Ok(new
             {
                 incident = Summary(incident),
@@ -34,13 +37,22 @@ public static class IncidentEndpoints
                 diagnosis = incident.DiagnosisJson is null ? (JsonElement?)null : JsonDocument.Parse(incident.DiagnosisJson).RootElement,
                 escalationReason = incident.EscalationReason,
                 agentTask = task is null ? null : new { task.Agent, task.TaskId, task.ContextId, task.State, reattachCount = task.AttachCount },
+                proposal = proposal is null ? (JsonElement?)null : JsonDocument.Parse(proposal.Payload).RootElement,
+                decision = decision is null ? null : new { decision = IncidentStore.Wire(decision.Decision), by = decision.By, reason = decision.Reason, at = decision.At },
+                action = run is null ? null : new
+                {
+                    phase = run.Phase,
+                    appliedAt = run.AppliedAt,
+                    result = run.ResultJson is null ? (JsonElement?)null : JsonDocument.Parse(run.ResultJson).RootElement,
+                },
                 transitions,
                 steps,
+                audit = await remediation.ListAuditAsync(id, ct),
             });
         });
 
-        // Operator hand-off: a Proposed incident goes to a human (Escalated). Phase 4 adds
-        // approve/reject on the same transition path; in-flight incidents can't be escalated here.
+        // Operator hand-off: a Proposed or AwaitingApproval incident goes to a human (Escalated).
+        // Approve/reject go through vigil.decisions.v1 (console), not this API.
         app.MapPost("/incidents/{id}/escalate", async (string id, EscalateRequest? body, IncidentStore store, CancellationToken ct) =>
         {
             var reason = string.IsNullOrWhiteSpace(body?.Reason) ? "handed to a human by an operator" : body.Reason.Trim();
@@ -54,14 +66,16 @@ public static class IncidentEndpoints
                 return Results.NotFound();
             }
 
-            var outcome = await store.TransitionAsync(id, new HashSet<IncidentState> { IncidentState.Proposed }, IncidentState.Escalated, reason, ct, escalationReason: reason);
+            var outcome = await store.TransitionAsync(id, Escalatable, IncidentState.Escalated, reason, ct, escalationReason: reason);
             return outcome == TransitionOutcome.NotAllowed
-                ? Results.Conflict(new { error = "only a Proposed incident can be escalated" })
+                ? Results.Conflict(new { error = "only a Proposed or AwaitingApproval incident can be escalated" })
                 : Results.Ok(new { incidentId = id, state = "Escalated", outcome = outcome.ToString() });
         });
 
         return app;
     }
+
+    private static readonly IReadOnlySet<IncidentState> Escalatable = new HashSet<IncidentState> { IncidentState.Proposed, IncidentState.AwaitingApproval };
 
     private static object Summary(IncidentRecord i) => new
     {

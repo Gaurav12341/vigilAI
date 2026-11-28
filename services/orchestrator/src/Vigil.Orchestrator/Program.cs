@@ -1,11 +1,14 @@
+using Microsoft.Extensions.Options;
 using Npgsql;
 using Vigil.Orchestrator;
 using Vigil.Orchestrator.Agents;
 using Vigil.Orchestrator.Api;
 using Vigil.Orchestrator.Contracts;
+using Vigil.Orchestrator.Executor;
 using Vigil.Orchestrator.Ingest;
 using Vigil.Orchestrator.Messaging;
 using Vigil.Orchestrator.Persistence;
+using Vigil.Orchestrator.Remediation;
 using Vigil.Orchestrator.Telemetry;
 using Vigil.Orchestrator.Workflow;
 using Vigil.ServiceDefaults;
@@ -36,11 +39,35 @@ builder.Services.AddHttpClient(AgentDirectory.RcaAgent, c => c.Timeout = TimeSpa
 builder.Services.AddSingleton<IAgentDirectory, AgentDirectory>();
 builder.Services.AddSingleton<IncidentWorkflowFactory>();
 
+// Phase 4: policy + the deterministic executor (the only writer to the platform).
+builder.Services.AddSingleton<RemediationStore>();
+builder.Services.AddSingleton<ApprovalPolicy>();
+builder.Services.AddSingleton<RemediationExecutor>();
+builder.Services.AddHttpClient(PrometheusQuery.HttpClientName, (sp, c) =>
+{
+    c.BaseAddress = sp.GetRequiredService<IOptions<OrchestratorOptions>>().Value.PrometheusUrl;
+    c.Timeout = TimeSpan.FromSeconds(15);
+});
+builder.Services.AddSingleton<IMetricQuery>(sp => new PrometheusQuery(sp.GetRequiredService<IHttpClientFactory>().CreateClient(PrometheusQuery.HttpClientName)));
+builder.Services.AddHttpClient(DockerAdapter.HttpClientName, (sp, c) =>
+{
+    c.BaseAddress = sp.GetRequiredService<IOptions<OrchestratorOptions>>().Value.DockerProxyUrl;
+    c.Timeout = TimeSpan.FromSeconds(60); // a restart waits for the container to stop (t=10) and start
+});
+builder.Services.AddSingleton<IClusterAdapter>(sp =>
+    sp.GetRequiredService<IOptions<OrchestratorOptions>>().Value.ExecutorAdapter switch
+    {
+        "docker" => new DockerAdapter(sp.GetRequiredService<IHttpClientFactory>().CreateClient(DockerAdapter.HttpClientName), sp.GetRequiredService<IOptions<OrchestratorOptions>>()),
+        "none" => new NoClusterAdapter(),
+        var other => throw new InvalidOperationException($"Orchestrator__ExecutorAdapter must be 'docker' or 'none', not '{other}'"),
+    });
+
 // Order matters: migrations finish before the workers start.
 builder.Services.AddHostedService<MigrationHostedService>();
 builder.Services.AddSingleton<IncidentRunner>();
 builder.Services.AddHostedService(sp => sp.GetRequiredService<IncidentRunner>());
 builder.Services.AddHostedService<SignalConsumer>();
+builder.Services.AddHostedService<DecisionConsumer>();
 builder.Services.AddHostedService<OutboxPublisher>();
 
 builder.Services.AddHealthChecks().AddCheck<PostgresHealthCheck>("postgres", tags: [ServiceDefaultsExtensions.ReadyTag]);

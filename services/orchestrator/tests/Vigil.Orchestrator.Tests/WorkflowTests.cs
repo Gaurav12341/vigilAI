@@ -20,7 +20,7 @@ public sealed class WorkflowTests(OrchestratorFixture fixture)
     private IncidentRunner Runner => fixture.Services.GetRequiredService<IncidentRunner>();
 
     [Fact]
-    public async Task InvestigationEndsInProposedWithDiagnosisAndAllSteps()
+    public async Task InvestigationEndsAwaitingApprovalWithDiagnosisProposalAndAllSteps()
     {
         var id = await NewIncidentAsync();
         fixture.Agent.Script(id, new AgentScript(Steps: 4));
@@ -28,10 +28,10 @@ public sealed class WorkflowTests(OrchestratorFixture fixture)
         Assert.Null(await Runner.RunOnceAsync(id, Ct));
 
         var incident = await Store.GetIncidentAsync(id, Ct);
-        Assert.Equal(IncidentState.Proposed, incident!.State);
+        Assert.Equal(IncidentState.AwaitingApproval, incident!.State);
         Assert.Contains("\"oom\"", incident.DiagnosisJson, StringComparison.Ordinal);
         var steps = await Store.ListStepsAsync(id, Ct);
-        Assert.Equal(6, steps.Count);
+        Assert.Equal(7, steps.Count);
         Assert.Equal("orch:triage", steps[0].StepId);
         Assert.Equal("orch:proposal", steps[^1].StepId);
         for (var n = 1; n <= 4; n++)
@@ -40,7 +40,7 @@ public sealed class WorkflowTests(OrchestratorFixture fixture)
             Assert.EndsWith($":step-{n:D4}", steps[n].StepId, StringComparison.Ordinal);
         }
         var states = (await Store.ListTransitionsAsync(id, Ct)).Select(t => t.ToState);
-        Assert.Equal(["Detected", "Triaging", "Investigating", "Proposed"], states);
+        Assert.Equal(["Detected", "Triaging", "Investigating", "Proposed", "AwaitingApproval"], states);
         Assert.Equal(4000, incident.LlmTokensUsed);
         Assert.Equal(1, fixture.Agent.StartCalls[id]);
     }
@@ -73,15 +73,15 @@ public sealed class WorkflowTests(OrchestratorFixture fixture)
         Assert.Null(await Runner.RunOnceAsync(id, Ct));
 
         var incident = await Store.GetIncidentAsync(id, Ct);
-        Assert.Equal(IncidentState.Proposed, incident!.State);
+        Assert.Equal(IncidentState.AwaitingApproval, incident!.State);
         Assert.Equal(1, fixture.Agent.StartCalls[id]); // re-attached, never re-sent
         var steps = await Store.ListStepsAsync(id, Ct);
         Assert.Equal(steps.Count, steps.Select(s => s.StepId).Distinct().Count());
-        Assert.Equal(1 + 6 + 1, steps.Count);
+        Assert.Equal(1 + 6 + 2, steps.Count);
         Assert.True(steps.Count > stepsBefore);
         Assert.Equal(steps.Count, await OutboxCountAsync(id, "dev.vigil.agent-step.v1")); // one event per step
         var states = (await Store.ListTransitionsAsync(id, Ct)).Select(t => t.ToState);
-        Assert.Equal(["Detected", "Triaging", "Investigating", "Proposed"], states); // no repeated transitions
+        Assert.Equal(["Detected", "Triaging", "Investigating", "Proposed", "AwaitingApproval"], states); // no repeated transitions
         var task = await Store.GetAgentTaskAsync(id, InvestigateExecutor.StepId, Ct);
         Assert.Equal(1, task!.AttachCount);
     }
@@ -108,7 +108,7 @@ public sealed class WorkflowTests(OrchestratorFixture fixture)
 
         Assert.Null(await Runner.RunOnceAsync(id, Ct));
 
-        Assert.Equal(IncidentState.Proposed, (await Store.GetIncidentAsync(id, Ct))!.State);
+        Assert.Equal(IncidentState.AwaitingApproval, (await Store.GetIncidentAsync(id, Ct))!.State);
         Assert.Equal(1, fixture.Agent.StartCalls[id]);
         Assert.True(fixture.Agent.FindCalls[$"{id}:investigate"] >= 2);
     }
@@ -128,7 +128,7 @@ public sealed class WorkflowTests(OrchestratorFixture fixture)
         fixture.Agent.Script(id, new AgentScript(Steps: 2));
         Assert.Null(await run.WaitAsync(TimeSpan.FromSeconds(60), Ct));
         Assert.True(fixture.Agent.StartCalls[id] >= 2);
-        Assert.Equal(IncidentState.Proposed, (await Store.GetIncidentAsync(id, Ct))!.State);
+        Assert.Equal(IncidentState.AwaitingApproval, (await Store.GetIncidentAsync(id, Ct))!.State);
     }
 
     [Fact]
@@ -182,6 +182,30 @@ public sealed class WorkflowTests(OrchestratorFixture fixture)
 
         Assert.Equal(steps, (await Store.ListStepsAsync(id, Ct)).Count);
         Assert.Equal(1, fixture.Agent.StartCalls[id]);
+    }
+
+    [Fact]
+    public async Task CheckpointFromAnOlderWorkflowGraphEscalatesInsteadOfRetrying()
+    {
+        var id = await NewIncidentAsync();
+        // Simulate a checkpoint written by a different (older) graph for this incident.
+        var oldGraph = new Microsoft.Agents.AI.Workflows.WorkflowBuilder(
+            Microsoft.Extensions.DependencyInjection.ActivatorUtilities.CreateInstance<TriageExecutor>(fixture.Services)).WithName("old").Build();
+        var manager = Microsoft.Agents.AI.Workflows.CheckpointManager.CreateJson(
+            fixture.Services.GetRequiredService<PostgresCheckpointStore>(), new System.Text.Json.JsonSerializerOptions(System.Text.Json.JsonSerializerDefaults.Web));
+        await using (var old = await Microsoft.Agents.AI.Workflows.InProcessExecution.RunStreamingAsync(oldGraph, new IncidentStarted(id), manager, id, Ct))
+        {
+            await foreach (var _ in old.WatchStreamAsync(blockOnPendingRequest: false, Ct))
+            {
+            }
+        }
+
+        Assert.Null(await Runner.RunOnceAsync(id, Ct));
+
+        var incident = await Store.GetIncidentAsync(id, Ct);
+        Assert.Equal(IncidentState.Escalated, incident!.State);
+        Assert.Contains("incompatible checkpoint", incident.EscalationReason, StringComparison.Ordinal);
+        Assert.False(fixture.Agent.StartCalls.ContainsKey(id));
     }
 
     private async Task<string> NewIncidentAsync(Skill skill = Skill.Rca, TimeSpan? wallTime = null)

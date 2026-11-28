@@ -9,6 +9,8 @@ export default defineConfig(
     ignores: [
       "**/dist/**",
       "**/node_modules/**",
+      // Claude Code skills installed with `npx skills add` (third-party, not project code).
+      ".claude/**",
       "services/console/**",
       "contracts/generated/ts/src/contracts.ts",
       "contracts/codegen/**",

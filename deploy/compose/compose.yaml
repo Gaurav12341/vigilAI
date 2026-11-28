@@ -232,6 +232,11 @@ services:
       Orchestrator__KafkaBootstrap: kafka:19092
       Orchestrator__RcaAgentUrl: http://rca-agent:8001/a2a
       Orchestrator__Environment: lite
+      # Phase 4: policy + deterministic executor. Humans approve everything unless AUTO_APPROVE=true.
+      Orchestrator__AutoApprove: ${AUTO_APPROVE:-false}
+      Orchestrator__PrometheusUrl: http://lgtm:9090
+      Orchestrator__ExecutorAdapter: docker
+      Orchestrator__DockerProxyUrl: http://docker-proxy:2375
       DEPLOYMENT_ENVIRONMENT: lite
       OTEL_EXPORTER_OTLP_ENDPOINT: http://lgtm:4318
       OTEL_EXPORTER_OTLP_PROTOCOL: http/protobuf
@@ -243,8 +248,33 @@ services:
         condition: service_completed_successfully
       lgtm:
         condition: service_healthy
+      docker-proxy:
+        condition: service_started
+    networks: [default, executor]
     restart: unless-stopped
     mem_limit: 384m
+
+  # Infra for the executor's lite adapter: the orchestrator never sees the Docker socket. This
+  # proxy (Go, no shell) allows exactly inspect/restart/update of the shopflow container, only
+  # from the orchestrator, on a network nothing else joins. Everything else is 403.
+  docker-proxy:
+    image: wollomatic/socket-proxy:1.13.2
+    user: "65534:${DOCKER_GID:-0}"
+    command:
+      - "-loglevel=info"
+      - "-listenip=0.0.0.0"
+      - "-allowfrom=orchestrator"
+      - '-allowGET=/v1\.[0-9]{2}/containers/vigil-shopflow-1/json'
+      - '-allowPOST=/v1\.[0-9]{2}/containers/vigil-shopflow-1/(restart|update)'
+      - "-shutdowngracetime=5"
+    volumes:
+      - /var/run/docker.sock:/var/run/docker.sock:ro
+    networks: [executor]
+    read_only: true
+    cap_drop: [ALL]
+    security_opt: [no-new-privileges]
+    restart: unless-stopped
+    mem_limit: 32m
 
   # ---- platform service 2: incident RCA agent (A2A server, LangGraph over mcp-tools)
   rca-agent:
@@ -275,6 +305,12 @@ services:
         condition: service_healthy
     restart: unless-stopped
     mem_limit: 384m
+
+networks:
+  default:
+  # Orchestrator ↔ docker-proxy only.
+  executor:
+    internal: true
 
 volumes:
   kafka-data:

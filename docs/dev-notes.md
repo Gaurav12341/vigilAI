@@ -51,6 +51,20 @@ Environment quirks, framework gotchas and LLM-provider findings collected while 
     string sets `GSS Encryption Mode=Disable`.
   - Python `urllib` to `localhost` can hang on IPv6; scripts use `127.0.0.1`.
 
+- **Phase 4 gotchas (handled in code):**
+  - Agent Framework `RequestPort`: with `WatchStreamAsync(blockOnPendingRequest: false)`, a response
+    sent *while* watching is processed only by the **next** watch. `IncidentRunner` watches again
+    after answering the port. Resuming a checkpoint re-emits the pending `RequestInfoEvent`.
+  - Resuming a checkpoint from a different graph throws `InvalidDataException` ("not compatible");
+    the runner escalates such incidents instead of retrying.
+  - Docker Engine API wants PascalCase (`Memory`, `NanoCpus`); `JsonContent.Create` camel-cases by
+    default, so `DockerAdapter` passes plain `JsonSerializerOptions`. Compose `mem_limit` sets swap
+    to 2× memory; `docker update` keeps that ratio.
+  - socket-proxy runs as `65534:$DOCKER_GID` (the Makefile exports the socket's group). Its allow-list
+    regexes are anchored automatically; requests from anything but the `orchestrator` host get 403.
+  - The test fixture's AUTO_APPROVE is a mutable `OrchestratorOptions` the auto-approve test flips
+    (and resets); everything else waits for a human.
+
 ## LLM providers (measured 2026-11-28)
 
 - **LLM free tiers (measured 2026-11-28, see `deploy/litellm/config.yaml`):** Groq 1,000 req/day and

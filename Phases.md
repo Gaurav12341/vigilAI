@@ -6,12 +6,12 @@ build logs go to [docs/phases/history.md](docs/phases/history.md), gotchas and p
 
 ## Current status
 
-_Last updated: 2026-11-28, end of Phase 3 + plan simplification._
+_Last updated: 2026-11-28, end of Phase 4a (orchestrator: policy + deterministic executor)._
 
 | | |
 |---|---|
-| **Done** | Phases 0–3 ✅. Phase 3 acceptance passed with a real LLM: [`docs/acceptance/phase3-20261128T160752Z.json`](docs/acceptance/phase3-20261128T160752Z.json) |
-| **Next** | **Phase 4: policy + deterministic executor + console (3 screens, approvals)** — see below |
+| **Done** | Phases 0–3 ✅ ([phase 3 acceptance](docs/acceptance/phase3-20261128T160752Z.json)). **Phase 4a ✅ in code + tests** (89 orchestrator tests green, fake cluster); live `make demo-phase4` not yet run (needs the owner's OK for the LLM) |
+| **Next** | **Phase 4b: console** (3 screens, SSE, approvals via `vigil.decisions.v1`, Playwright), then run `make demo-phase4` — see below |
 | **Plan changes (owner, 2026-11-28)** | Argo CD, Strimzi and Chaos Mesh dropped; the kind profile is minimal (Phase 8); console polish merged into Phase 4 (Phase 7 gone); real-LLM evals budgeted to ~10 investigations on Groq (CLAUDE.md §9) |
 | **LLM** | Groq free tier only for evals (~200K tokens/day, 8K/min). rca-agent now runs a no-LLM baseline evidence pack and prompt-cache-friendly prompts; **re-measure tokens per investigation** with the next real run (was ~42K before these changes). Ask the owner before any real-LLM run |
 
@@ -26,7 +26,9 @@ make ci                      # on the 2-core Codespace: `make down` first (memor
 
 Demos: `make demo-phase1` (alert → trace), `make demo-phase2` (all MCP tools),
 `make demo-phase3` (OOM → Diagnosis, orchestrator SIGKILL + resume, cross-language trace;
-**uses the LLM**, ask first).
+**uses the LLM**, ask first), `make demo-phase4` (OOM → proposal → SIGKILL while awaiting approval
+→ approve → executor fix → verified; **uses the LLM**, the script asks). CLI approval until the
+console exists: `make decide ID=inc-… DECISION=approved|rejected`.
 
 Endpoints: Grafana :3000 · Prometheus :9090 · Loki :3100 · Tempo :3200 · Alertmanager :9093 ·
 LiteLLM :4000 · Apicurio :8081 · shopflow :8090 · mcp-tools :8003/mcp · rca-agent :8001
@@ -52,27 +54,39 @@ Postgres :5432.
 - Agent Framework checkpoints are stored verbatim (`text`); A2A numbers arrive as doubles;
   mcp 2.x uses httpx2 (manual `traceparent`); A2A polls must not carry the incident trace.
 
-### Phase 4: policy + executor + console
+### Phase 4 (split: 4a orchestrator ✅, 4b console ⏳)
 
 Done when: alert → diagnosis → **approve in the console** → fix by the deterministic executor →
 verified → resolved, with automatic rollback on failed verification; an approval pending while the
 orchestrator is killed still works after restart; Playwright smoke test green.
 
-- **orchestrator:** after `Proposed`, a `RemediationProposal` (`vigil.proposals.v1`) with risk,
-  blast radius, rollback plan, verification PromQL. Policy: human approval by default;
-  `AUTO_APPROVE=true` only for low-risk actions in `shopflow`. Consume `vigil.decisions.v1`
-  (idempotent on `ce_id`). Executor (no LLM): allow-list, bounded params, dry run, apply, verify,
-  roll back → `vigil.actions.v1`, audit log.
-- **Open question (ask the owner):** how the executor acts in the lite profile (no cluster). A
-  Docker adapter needs the Docker socket on the orchestrator (root-equivalent); alternatives: a
-  simulated lite adapter, or real actions only on kind (Phase 8).
-- Approval wait as an Agent Framework external request (RequestPort) so it survives restarts.
-- **console (Next.js + shadcn/ui):** Incidents list, Incident detail (live step timeline via SSE
-  from Kafka, evidence, proposal card with Approve/Reject, Tempo link), Benchmarks placeholder;
-  BFF writes `ApprovalDecision` + audit log.
+**Owner decisions (2026-11-28):** lite executor acts through a Docker **socket proxy**
+(`wollomatic/socket-proxy`, allows only inspect/restart/update of `vigil-shopflow-1`, only from the
+orchestrator, internal network); proposal risk/blast radius/rollback/verification come from a
+**deterministic catalog** (LLM picks only action + params); `AUTO_APPROVE=true` = low risk in
+`shopflow` only; approval wait = Agent Framework **RequestPort + Postgres decision record**.
+
+**4a (done):** `Remediation/` (ActionCatalog, ProposalBuilder, ApprovalPolicy), `Executor/`
+(RemediationExecutor, IClusterAdapter, DockerAdapter, PrometheusQuery), `ExecuteExecutor` behind the
+`approval` RequestPort, `DecisionConsumer` (`vigil.decisions.v1`, dedupe on `ce_id`, first decision
+wins), migration `002_remediation.sql` (proposals, approval_decisions, action_runs, audit_log),
+`GET /incidents/{id}` now returns proposal/decision/action/audit. Lite adapter supports
+`restart_deployment` + `patch_resources`; other allow-listed actions fail their dry run until kind.
+
+**4b (next session):** console (Next.js + shadcn/ui): Incidents list, Incident detail (live step
+timeline via SSE from Kafka, evidence, proposal card with Approve/Reject, Tempo link), Benchmarks
+placeholder. BFF publishes `ApprovalDecision` (same CloudEvent as `scripts/decide.sh`) and writes
+an `audit_log` row (actor = user) in one outbox transaction. UI skills installed in
+`.claude/skills/` (emil-design-eng, animate, choreograph, review-animations, design-taste-frontend).
+Then: Playwright smoke, `make demo-phase4` with the owner's OK, README status.
 
 ### Backlog
 
+- **Lite caveat:** shopflow fault flags are in memory, so a container restart also clears the
+  injected fault. Any restart "fixes" any lite fault: fine for the Phase 4 loop, but Phase 9 evals
+  must not score fix quality on restarts in lite (persist fault flags across restarts, or score on kind).
+- Incidents whose checkpoint predates a workflow graph change are escalated ("incompatible
+  checkpoint"), not resumed (the Phase 3 leftovers in the dev DB were).
 - rca-agent keeps A2A tasks in memory (an rca-agent restart → orchestrator re-sends; tested).
 - Orchestrator polls `tasks/get` every 1.5 s; streaming/push later if latency matters.
 - Resolved alerts ignored at ingest; `POST /incidents/{id}/escalate` hands a Proposed incident to a human.

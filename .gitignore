@@ -30,3 +30,5 @@ coverage/
 # Editors / OS
 .idea/
 .DS_Store
+
+.claude/

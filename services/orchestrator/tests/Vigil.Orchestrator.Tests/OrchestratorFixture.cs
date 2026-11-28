@@ -4,10 +4,13 @@ using Microsoft.AspNetCore.Hosting;
 using Microsoft.AspNetCore.Mvc.Testing;
 using Microsoft.Extensions.DependencyInjection;
 using Microsoft.Extensions.DependencyInjection.Extensions;
+using Microsoft.Extensions.Options;
 using Testcontainers.Kafka;
 using Testcontainers.PostgreSql;
 using Vigil.Orchestrator.Agents;
+using Vigil.Orchestrator.Executor;
 using Vigil.Orchestrator.Messaging;
+using Vigil.Orchestrator.Remediation;
 
 namespace Vigil.Orchestrator.Tests;
 
@@ -23,6 +26,13 @@ public sealed class OrchestratorFixture : IAsyncLifetime
 
     public FakeAgent Agent { get; } = new();
 
+    public FakeCluster Cluster { get; } = new();
+
+    public FakeMetrics Metrics { get; } = new();
+
+    /// <summary>Options the approval policy reads. AUTO_APPROVE is off unless a test turns it on (and back off).</summary>
+    public OrchestratorOptions PolicyOptions { get; } = new();
+
     public WebApplicationFactory<Program> Factory { get; private set; } = null!;
 
     public IServiceProvider Services => Factory.Services;
@@ -36,7 +46,7 @@ public sealed class OrchestratorFixture : IAsyncLifetime
         await Task.WhenAll(_postgres.StartAsync(), _kafka.StartAsync());
         using (var admin = new AdminClientBuilder(new AdminClientConfig { BootstrapServers = KafkaBootstrap }).Build())
         {
-            await admin.CreateTopicsAsync(new[] { Topics.Signals, Topics.Incidents, Topics.AgentSteps }
+            await admin.CreateTopicsAsync(new[] { Topics.Signals, Topics.Incidents, Topics.AgentSteps, Topics.Proposals, Topics.Decisions, Topics.Actions }
                 .Select(t => new TopicSpecification { Name = t, NumPartitions = 3, ReplicationFactor = 1 }));
         }
 
@@ -47,7 +57,14 @@ public sealed class OrchestratorFixture : IAsyncLifetime
             b.UseSetting("Orchestrator:AgentPollIntervalMs", "100");
             b.UseSetting("Orchestrator:OutboxPollIntervalMs", "50");
             b.UseSetting("Orchestrator:SignalDedupeWindowSeconds", "600");
-            b.ConfigureServices(s => s.Replace(ServiceDescriptor.Singleton<IAgentDirectory>(Agent)));
+            b.UseSetting("Orchestrator:VerificationWindowOverrideSeconds", "1");
+            b.ConfigureServices(s =>
+            {
+                s.Replace(ServiceDescriptor.Singleton<IAgentDirectory>(Agent));
+                s.Replace(ServiceDescriptor.Singleton<IClusterAdapter>(Cluster));
+                s.Replace(ServiceDescriptor.Singleton<IMetricQuery>(Metrics));
+                s.Replace(ServiceDescriptor.Singleton(new ApprovalPolicy(Options.Create(PolicyOptions))));
+            });
         });
         _ = Factory.Server; // start the host: migrations, consumer, outbox, runner
     }

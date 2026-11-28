@@ -6,10 +6,16 @@ public static class Topics
     public const string Signals = "vigil.signals.v1";
     public const string Incidents = "vigil.incidents.v1";
     public const string AgentSteps = "vigil.agent-steps.v1";
+    public const string Proposals = "vigil.proposals.v1";
+    public const string Decisions = "vigil.decisions.v1";
+    public const string Actions = "vigil.actions.v1";
 
     public const string SignalType = "dev.vigil.signal.v1";
     public const string IncidentStateChangedType = "dev.vigil.incident-state-changed.v1";
     public const string AgentStepType = "dev.vigil.agent-step.v1";
+    public const string ProposalType = "dev.vigil.remediation-proposal.v1";
+    public const string DecisionType = "dev.vigil.approval-decision.v1";
+    public const string ActionResultType = "dev.vigil.action-result.v1";
 
     /// <summary>CloudEvents <c>source</c> attribute for everything the orchestrator emits.</summary>
     public const string Source = "/vigil/orchestrator";

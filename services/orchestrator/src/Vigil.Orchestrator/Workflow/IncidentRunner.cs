@@ -14,11 +14,19 @@ namespace Vigil.Orchestrator.Workflow;
 /// Runs incident workflows. On startup it reloads every in-flight incident and resumes it from
 /// its latest Agent Framework checkpoint (Postgres); new incidents arrive through <see cref="Enqueue"/>.
 /// A failed run is retried from the last checkpoint a few times, then the incident is marked Failed.
+/// <para>
+/// Approval wait: when the workflow reaches the approval port it emits a <see cref="RequestInfoEvent"/>.
+/// If Postgres already holds a decision for the proposal, the runner answers it at once; otherwise
+/// the run halts (the pending request is in the checkpoint) and frees its slot. The
+/// <c>DecisionConsumer</c> stores a decision and re-enqueues the incident, which resumes from the
+/// checkpoint, sees the request again and now finds the decision.
+/// </para>
 /// </summary>
 public sealed partial class IncidentRunner(
     IncidentWorkflowFactory workflows,
     PostgresCheckpointStore checkpoints,
     IncidentStore store,
+    RemediationStore remediation,
     IOptions<OrchestratorOptions> options,
     ILogger<IncidentRunner> logger) : BackgroundService
 {
@@ -28,6 +36,9 @@ public sealed partial class IncidentRunner(
 
     private readonly Channel<string> _queue = Channel.CreateUnbounded<string>();
     private readonly ConcurrentDictionary<string, Task> _running = new(StringComparer.Ordinal);
+
+    // Enqueued while already running (e.g. a decision arrived mid-run): run once more afterwards.
+    private readonly ConcurrentDictionary<string, bool> _rerun = new(StringComparer.Ordinal);
 
     /// <summary>Incidents currently being driven by this process (tests, readiness).</summary>
     public IReadOnlyCollection<string> Running => [.. _running.Keys];
@@ -47,6 +58,7 @@ public sealed partial class IncidentRunner(
         {
             if (_running.ContainsKey(id))
             {
+                _rerun[id] = true;
                 continue;
             }
 
@@ -61,6 +73,10 @@ public sealed partial class IncidentRunner(
                 {
                     _running.TryRemove(id, out _);
                     slots.Release();
+                    if (_rerun.TryRemove(id, out _) && !stoppingToken.IsCancellationRequested)
+                    {
+                        Enqueue(id);
+                    }
                 }
             }, CancellationToken.None);
         }
@@ -120,24 +136,63 @@ public sealed partial class IncidentRunner(
 
         var manager = CheckpointManager.CreateJson(checkpoints, CheckpointJson);
         var workflow = workflows.Build();
-        await using var run = latest is null
-            ? await InProcessExecution.RunStreamingAsync(workflow, new IncidentStarted(incidentId), manager, incidentId, ct)
-            : await InProcessExecution.ResumeStreamingAsync(workflow, latest, manager, ct);
+        StreamingRun run;
+        try
+        {
+            run = latest is null
+                ? await InProcessExecution.RunStreamingAsync(workflow, new IncidentStarted(incidentId), manager, incidentId, ct)
+                : await InProcessExecution.ResumeStreamingAsync(workflow, latest, manager, ct);
+        }
+        catch (InvalidDataException ex) when (latest is not null)
+        {
+            // A checkpoint written by an older workflow graph (e.g. before Phase 4 added the approval
+            // port) cannot be resumed (the framework throws InvalidDataException); retrying won't
+            // change that. Hand it to a human with the reason.
+            LogIncompatibleCheckpoint(incidentId, ex.Message);
+            await store.TransitionAsync(incidentId, IncidentStore.InFlight, IncidentState.Escalated,
+                "checkpoint from an older workflow version cannot be resumed", ct, escalationReason: "incompatible checkpoint: " + ex.Message);
+            return null;
+        }
+
+        await using var _ = run;
 
         string? error = null;
-        await foreach (var evt in run.WatchStreamAsync(ct))
+        // blockOnPendingRequest: false → the stream ends when the workflow halts on the approval port.
+        // A response sent while watching is only processed by the next watch, so watch again after
+        // answering the port (verified against Agent Framework 1.28).
+        var answered = true;
+        while (answered)
         {
-            switch (evt)
+            answered = false;
+            await foreach (var evt in run.WatchStreamAsync(blockOnPendingRequest: false, ct))
             {
-                case WorkflowOutputEvent output when output.Data is IncidentOutcome outcome:
-                    LogOutcome(incidentId, outcome.State, outcome.Reason);
-                    break;
-                case ExecutorFailedEvent failed:
-                    error = $"executor {failed.ExecutorId} failed: {(failed.Data as Exception)?.Message ?? failed.Data?.ToString()}";
-                    break;
-                case WorkflowErrorEvent wfError:
-                    error = "workflow error: " + (wfError.Exception?.Message ?? "unknown");
-                    break;
+                switch (evt)
+                {
+                    case RequestInfoEvent request when request.Request.TryGetDataAs<ApprovalRequested>(out var ask):
+                        var decision = await remediation.GetDecisionAsync(ask.ProposalId, ct);
+                        if (decision is null)
+                        {
+                            activity?.SetTag("vigil.workflow.awaiting_approval", ask.ProposalId);
+                            LogAwaitingApproval(incidentId, ask.ProposalId);
+                        }
+                        else
+                        {
+                            await run.SendResponseAsync(request.Request.CreateResponse(new ApprovalResolved(
+                                incidentId, ask.ProposalId, decision.Decision == ApprovalDecisionDecision.Approved, decision.By, decision.Reason)));
+                            answered = true;
+                        }
+
+                        break;
+                    case WorkflowOutputEvent output when output.Data is IncidentOutcome outcome:
+                        LogOutcome(incidentId, outcome.State, outcome.Reason);
+                        break;
+                    case ExecutorFailedEvent failed:
+                        error = $"executor {failed.ExecutorId} failed: {(failed.Data as Exception)?.Message ?? failed.Data?.ToString()}";
+                        break;
+                    case WorkflowErrorEvent wfError:
+                        error = "workflow error: " + (wfError.Exception?.Message ?? "unknown");
+                        break;
+                }
             }
         }
 
@@ -152,6 +207,12 @@ public sealed partial class IncidentRunner(
 
         return error;
     }
+
+    [LoggerMessage(Level = LogLevel.Warning, Message = "Incident {IncidentId} has a checkpoint this workflow cannot resume ({Error}); escalating")]
+    private partial void LogIncompatibleCheckpoint(string incidentId, string error);
+
+    [LoggerMessage(Level = LogLevel.Information, Message = "Incident {IncidentId} is waiting for a decision on {ProposalId}")]
+    private partial void LogAwaitingApproval(string incidentId, string proposalId);
 
     [LoggerMessage(Level = LogLevel.Information, Message = "Resuming in-flight incident {IncidentId} from its last checkpoint")]
     private partial void LogResuming(string incidentId);

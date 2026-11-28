@@ -11,7 +11,7 @@ using Vigil.Orchestrator.Persistence;
 
 namespace Vigil.Orchestrator.Tests;
 
-/// <summary>Alertmanager webhook → outbox → Kafka → signal consumer → workflow → Proposed, on the real host.</summary>
+/// <summary>Alertmanager webhook → outbox → Kafka → signal consumer → workflow → AwaitingApproval, on the real host.</summary>
 [Collection(nameof(OrchestratorIntegration))]
 public sealed class IngestEndToEndTests(OrchestratorFixture fixture)
 {
@@ -32,7 +32,7 @@ public sealed class IngestEndToEndTests(OrchestratorFixture fixture)
     }
 
     [Fact]
-    public async Task FiringAlertBecomesAnIncidentThatReachesProposed()
+    public async Task FiringAlertBecomesAnIncidentThatReachesAwaitingApproval()
     {
         var labels = Labels();
         using var client = fixture.Factory.CreateClient();
@@ -45,7 +45,7 @@ public sealed class IngestEndToEndTests(OrchestratorFixture fixture)
         {
             var list = await fixture.Services.GetRequiredService<IncidentStore>().ListIncidentsAsync(200, Ct);
             var found = list.FirstOrDefault(i => i.Fingerprint == fingerprint);
-            return found?.State == IncidentState.Proposed ? found : null;
+            return found?.State == IncidentState.AwaitingApproval ? found : null;
         });
 
         Assert.Equal(Skill.Rca, incident.Skill);
@@ -74,7 +74,7 @@ public sealed class IngestEndToEndTests(OrchestratorFixture fixture)
         await WaitForAsync(async () =>
         {
             var list = await fixture.Services.GetRequiredService<IncidentStore>().ListIncidentsAsync(200, Ct);
-            return list.FirstOrDefault(i => i.Fingerprint == fingerprint && i.State == IncidentState.Proposed);
+            return list.FirstOrDefault(i => i.Fingerprint == fingerprint && i.State == IncidentState.AwaitingApproval);
         });
         var matching = (await fixture.Services.GetRequiredService<IncidentStore>().ListIncidentsAsync(200, Ct)).Count(i => i.Fingerprint == fingerprint);
         Assert.Equal(1, matching);
@@ -90,9 +90,9 @@ public sealed class IngestEndToEndTests(OrchestratorFixture fixture)
 
         Assert.Equal(1, (await PostAsync(client, Payload(labels, DateTimeOffset.UtcNow.AddMinutes(-3)))).Accepted);
         var first = await WaitForAsync(async () =>
-            (await store.ListIncidentsAsync(200, Ct)).FirstOrDefault(i => i.Fingerprint == fingerprint && i.State == IncidentState.Proposed));
+            (await store.ListIncidentsAsync(200, Ct)).FirstOrDefault(i => i.Fingerprint == fingerprint && i.State == IncidentState.AwaitingApproval));
 
-        // Only a Proposed incident can be handed off; an unknown one is 404.
+        // Only a Proposed/AwaitingApproval incident can be handed off; an unknown one is 404.
         using (var missing = await client.PostAsJsonAsync(new Uri("/incidents/inc-nope/escalate", UriKind.Relative), new { reason = "x" }, Ct))
         {
             Assert.Equal(HttpStatusCode.NotFound, missing.StatusCode);

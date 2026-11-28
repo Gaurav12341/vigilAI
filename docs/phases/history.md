@@ -5,6 +5,28 @@ current handoff is in [Phases.md](../../Phases.md); this file is reference mater
 
 ---
 
+## Phase 4a: policy + deterministic executor (2026-11-28)
+
+**Done-when (4a share):** proposal → approval → executor → verified → resolved, rollback on failed
+verification, pending approval survives a kill. ✅ in integration tests (Testcontainers Postgres +
+Kafka, fake cluster + fake Prometheus); live run (`make demo-phase4`) pending the owner's LLM OK.
+
+- Workflow is now triage → investigate → propose → `approval` RequestPort → execute. States
+  `Proposed → AwaitingApproval → Executing → Verifying → Resolved | Failed`, or `Rejected`.
+- Decisions: lite executor via `wollomatic/socket-proxy:1.13.2` (1.14.0 was < 2 weeks old;
+  tecnativa's proxy can't allow `update` without allowing container create); deterministic
+  proposal catalog; AUTO_APPROVE = low risk in shopflow; RequestPort + Postgres decision record.
+- Verification checks mirror the alert thresholds (working set < 250 MiB, lag < 100, p99 < 500 ms,
+  else 5xx rate + "is reporting") over a 120 s window, evaluated 15 s after it closes.
+- Found while building: RequestPort responses need a second watch pass; incompatible checkpoints
+  throw `InvalidDataException`; Docker API needs PascalCase JSON (see dev-notes).
+- Tests: 89 orchestrator tests in total, new ones: catalog bounds, policy, Docker adapter wire format,
+  Prometheus parsing, and 9 end-to-end remediation scenarios (Kafka approval → resolved, failed
+  verification → rollback, restart while awaiting approval, kill mid-apply → no double apply,
+  rejection, first decision wins, auto-approve scope, allow-list refusal, unsupported action).
+
+---
+
 ## After Phase 3: plan simplification and token budget (2026-11-28)
 
 - Owner decisions: Argo CD, Strimzi and Chaos Mesh dropped; minimal kind profile; console polish

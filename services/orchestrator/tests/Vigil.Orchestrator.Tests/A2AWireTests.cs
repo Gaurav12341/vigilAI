@@ -69,7 +69,7 @@ public sealed class A2AWireTests(OrchestratorFixture fixture) : IAsyncLifetime
         Assert.Null(await fixture.Services.GetRequiredService<IncidentRunner>().RunOnceAsync(id, Ct));
 
         var incident = await store.GetIncidentAsync(id, Ct);
-        Assert.Equal(IncidentState.Proposed, incident!.State);
+        Assert.Equal(IncidentState.AwaitingApproval, incident!.State);
         Assert.Contains(await store.ListStepsAsync(id, Ct), s => s.StepId.EndsWith(":step-0001", StringComparison.Ordinal));
         Assert.Equal(2592, incident.LlmTokensUsed); // protobuf double 2592.0 read correctly
 

@@ -9,7 +9,9 @@ verifies the result. Every step is traced and measured.
 > workflow) and `rca-agent` (LangGraph over MCP, served over A2A) are in place. In the Phase 3
 > acceptance run an injected memory leak was diagnosed as `oom` (confidence 0.92) while the
 > orchestrator was killed mid-investigation and resumed without duplicate steps
-> ([raw result](docs/acceptance/phase3-20261128T160752Z.json)). No fixes are applied yet (Phase 4).
+> ([raw result](docs/acceptance/phase3-20261128T160752Z.json)). **Phase 4a** adds the approval
+> policy and the deterministic executor (proposal → human approval → dry run → apply → verify →
+> rollback), tested end to end against a fake cluster; the console (4b) is next.
 > Progress and next steps: [Phases.md](Phases.md).
 
 ```mermaid
@@ -54,6 +56,8 @@ make smoke      # verifies every component (including that Loki really ingests l
 make demo-phase1  # inject a bug -> watch the alert fire -> find the slow trace in Tempo
 make demo-phase2  # an MCP client calls all 18 mcp-tools tools against the live stack
 make demo-phase3  # memory leak -> alert -> rca-agent Diagnosis; orchestrator killed mid-run resumes (needs an LLM key)
+make demo-phase4  # memory leak -> proposal -> orchestrator killed while awaiting approval -> approve -> fix -> verified (asks before using the LLM)
+make decide ID=inc-... DECISION=approved   # approve/reject a proposal from the CLI (the console does this in 4b)
 make incidents    # list incidents from the orchestrator API
 ```
 
@@ -87,6 +91,29 @@ the last checkpoint. It re-attaches to the same A2A task (by task id, or by `con
 right after sending) and records no step twice. Budgets (steps, tokens, wall time) end in
 `Escalated`, never in a loop. Inbound and outbound messages are validated against the JSON Schema
 contracts.
+
+### The only writer: policy + deterministic executor
+
+A `Diagnosis` becomes a `RemediationProposal`. The agent picks only the action and its parameters.
+Risk, blast radius, rollback plan and the PromQL verification check come from a fixed catalog in
+code, so the LLM never writes the check that decides success. Proposals that leave the allow-list
+(wrong namespace, unknown parameters, more than 5 replicas, more than ±50% on resources) are
+escalated. Humans approve everything by default. With `AUTO_APPROVE=true`, low-risk actions in
+`shopflow` are approved by policy and published as an `ApprovalDecision` like any other.
+
+The approval wait is an Agent Framework **`RequestPort`**, so the pending request lives in the
+Postgres checkpoint and survives a `kill -9`. A decision is stored first (idempotent on `ce_id`,
+first decision wins), then the workflow resumes.
+
+The executor has no LLM in it. It re-validates the action, snapshots the target, dry-runs,
+applies, waits out the verification window, evaluates the check and rolls back when it fails.
+Each phase is persisted before the next, and a half-finished apply is detected rather than
+repeated.
+
+In the lite profile the orchestrator never holds the Docker socket. It talks to a
+[socket proxy](deploy/compose/compose.yaml) that allows only *inspect / restart / update* of the
+shopflow container, only from the orchestrator, on an internal network. On kind (Phase 8) the same
+adapter interface is backed by a namespace-scoped Kubernetes role.
 
 ### The investigator: rca-agent
 

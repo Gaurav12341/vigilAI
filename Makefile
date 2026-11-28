@@ -8,6 +8,8 @@ MYPY_PATHS := libs/python services/rca-agent/src services/perf-agent/src evals/s
 export NEXT_TELEMETRY_DISABLED := 1
 export DOTNET_CLI_TELEMETRY_OPTOUT := 1
 export DOTNET_NOLOGO := 1
+# Group of the Docker socket, for the executor's socket proxy (deploy/compose: docker-proxy).
+export DOCKER_GID ?= $(shell stat -c %g /var/run/docker.sock 2>/dev/null || echo 0)
 
 .PHONY: help
 help: ## List targets
@@ -158,6 +160,14 @@ demo-phase2: ## Phase 2 acceptance: an MCP client calls all mcp-tools tools on t
 .PHONY: demo-phase3
 demo-phase3: ## Phase 3 acceptance: OOM -> alert -> Diagnosis; orchestrator kill mid-run resumes; one trace .NET -> Python -> Node (~8 min, needs an LLM key)
 	scripts/demo-phase3.sh
+
+.PHONY: demo-phase4
+demo-phase4: ## Phase 4 acceptance: OOM -> proposal -> orchestrator kill while awaiting approval -> approve -> executor fix -> verified (~10 min, asks before using the LLM; DECISION=rejected to test rejection)
+	scripts/demo-phase4.sh
+
+.PHONY: decide
+decide: ## Approve/reject an incident's proposal from the CLI (ID=inc-... DECISION=approved|rejected)
+	scripts/decide.sh $(ID) $(or $(DECISION),approved)
 
 .PHONY: incidents
 incidents: ## List incidents (orchestrator API)

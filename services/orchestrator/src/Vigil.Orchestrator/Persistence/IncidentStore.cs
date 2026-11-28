@@ -54,9 +54,11 @@ public sealed class IncidentStore(NpgsqlDataSource db, ContractValidator contrac
         IncidentState.Resolved, IncidentState.Rejected, IncidentState.Failed, IncidentState.Escalated,
     };
 
+    /// <summary>Every non-terminal state: resumed on startup, and the "from" set for Escalated/Failed.</summary>
     public static readonly IReadOnlySet<IncidentState> InFlight = new HashSet<IncidentState>
     {
-        IncidentState.Detected, IncidentState.Triaging, IncidentState.Investigating,
+        IncidentState.Detected, IncidentState.Triaging, IncidentState.Investigating, IncidentState.Proposed,
+        IncidentState.AwaitingApproval, IncidentState.Executing, IncidentState.Verifying,
     };
 
     // ------------------------------------------------------------------ ingest
@@ -363,7 +365,7 @@ public sealed class IncidentStore(NpgsqlDataSource db, ContractValidator contrac
         OrchestratorTelemetry.Transitions.Add(1, new KeyValuePair<string, object?>("vigil.incident.state", Wire(to)));
     }
 
-    private static async Task InsertOutboxAsync(NpgsqlConnection conn, NpgsqlTransaction tx, OutboxMessage m, CancellationToken ct) =>
+    internal static async Task InsertOutboxAsync(NpgsqlConnection conn, NpgsqlTransaction tx, OutboxMessage m, CancellationToken ct) =>
         await ExecAsync(conn, tx, """
             INSERT INTO outbox (event_id, topic, message_key, ce_type, ce_subject, payload, traceparent)
             VALUES (@e, @t, @k, @ty, @sub, @p, @tp)
@@ -401,7 +403,7 @@ public sealed class IncidentStore(NpgsqlDataSource db, ContractValidator contrac
 
     private static NpgsqlParameterValue Jsonb(IReadOnlyDictionary<string, string> d) => new(JsonSerializer.Serialize(d), NpgsqlDbType.Jsonb);
 
-    private static NpgsqlCommand Cmd(NpgsqlConnection conn, NpgsqlTransaction? tx, string sql, params (string Name, object Value)[] ps)
+    internal static NpgsqlCommand Cmd(NpgsqlConnection conn, NpgsqlTransaction? tx, string sql, params (string Name, object Value)[] ps)
     {
         var cmd = new NpgsqlCommand(sql, conn, tx);
         foreach (var (name, value) in ps)
@@ -419,13 +421,13 @@ public sealed class IncidentStore(NpgsqlDataSource db, ContractValidator contrac
         return cmd;
     }
 
-    private static async Task<int> ExecAsync(NpgsqlConnection conn, NpgsqlTransaction? tx, string sql, CancellationToken ct, params (string, object)[] ps)
+    internal static async Task<int> ExecAsync(NpgsqlConnection conn, NpgsqlTransaction? tx, string sql, CancellationToken ct, params (string, object)[] ps)
     {
         await using var cmd = Cmd(conn, tx, sql, ps);
         return await cmd.ExecuteNonQueryAsync(ct);
     }
 
-    private static async Task<T> ScalarAsync<T>(NpgsqlConnection conn, NpgsqlTransaction? tx, string sql, CancellationToken ct, params (string, object)[] ps)
+    internal static async Task<T> ScalarAsync<T>(NpgsqlConnection conn, NpgsqlTransaction? tx, string sql, CancellationToken ct, params (string, object)[] ps)
     {
         await using var cmd = Cmd(conn, tx, sql, ps);
         var v = await cmd.ExecuteScalarAsync(ct);

@@ -47,4 +47,34 @@ public sealed class OrchestratorOptions
 
     [Range(1, 64)]
     public int MaxConcurrentIncidents { get; set; } = 4;
+
+    // ------------------------------------------------------------------ Phase 4: policy + executor
+
+    /// <summary><c>AUTO_APPROVE</c>: let policy approve low-risk actions in namespace shopflow (default: humans approve all).</summary>
+    public bool AutoApprove { get; set; }
+
+    /// <summary>Consumer group for <c>vigil.decisions.v1</c>.</summary>
+    [Required]
+    public string DecisionsConsumerGroup { get; set; } = "vigil-orchestrator-decisions";
+
+    /// <summary>Prometheus HTTP API base, used by the executor's verification step.</summary>
+    [Required]
+    public Uri PrometheusUrl { get; set; } = new("http://localhost:9090");
+
+    /// <summary>Cluster adapter for the executor: "docker" (lite, via the socket proxy) or "none" (rejects every action).</summary>
+    [Required]
+    public string ExecutorAdapter { get; set; } = "none";
+
+    /// <summary>Docker Engine API through the allow-listing socket proxy (never the raw socket).</summary>
+    public Uri DockerProxyUrl { get; set; } = new("http://docker-proxy:2375");
+
+    [Required]
+    public string DockerApiVersion { get; set; } = "1.44";
+
+    /// <summary>Lite profile: "namespace/deployment" → container name. Only listed targets can be touched.</summary>
+    public Dictionary<string, string> LiteTargets { get; set; } = new(StringComparer.Ordinal) { ["shopflow/shopflow"] = "vigil-shopflow-1" };
+
+    /// <summary>Overrides every check's window (tests/demos); 0 = use the proposal's window.</summary>
+    [Range(0, 3600)]
+    public int VerificationWindowOverrideSeconds { get; set; }
 }
