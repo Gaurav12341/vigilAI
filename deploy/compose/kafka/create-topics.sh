@@ -18,4 +18,8 @@ create vigil.proposals.v1    3 "$THIRTY_DAYS_MS"
 create vigil.decisions.v1    3 "$THIRTY_DAYS_MS"
 create vigil.actions.v1      3 "$THIRTY_DAYS_MS"
 
+# shopflow demo app
+create shopflow.orders.v1    3 "$SEVEN_DAYS_MS"
+create shopflow.orders.dlq   1 "$THIRTY_DAYS_MS"
+
 "$TOPICS_CMD" --bootstrap-server "$BOOTSTRAP" --list

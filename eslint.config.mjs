@@ -12,6 +12,8 @@ export default defineConfig(
       "services/console/**",
       "contracts/generated/ts/src/contracts.ts",
       "contracts/codegen/**",
+      // k6 scripts run in the k6 runtime (not Node), with its own globals (__ENV).
+      "deploy/k6/**",
       ".venv/**",
     ],
   },

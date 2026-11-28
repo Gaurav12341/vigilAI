@@ -1,9 +1,15 @@
 <Project Sdk="Microsoft.NET.Sdk">
-  <!-- Shared host wiring for Vigil .NET services: health endpoints, JSON logs, graceful shutdown. -->
+  <!-- Shared host wiring for Vigil .NET services (and the shopflow demo app):
+       OpenTelemetry, health endpoints, JSON logs, graceful shutdown. -->
   <PropertyGroup>
     <IsPackable>false</IsPackable>
   </PropertyGroup>
   <ItemGroup>
     <FrameworkReference Include="Microsoft.AspNetCore.App" />
+    <PackageReference Include="OpenTelemetry.Extensions.Hosting" />
+    <PackageReference Include="OpenTelemetry.Exporter.OpenTelemetryProtocol" />
+    <PackageReference Include="OpenTelemetry.Instrumentation.AspNetCore" />
+    <PackageReference Include="OpenTelemetry.Instrumentation.Http" />
+    <PackageReference Include="OpenTelemetry.Instrumentation.Runtime" />
   </ItemGroup>
 </Project>

@@ -1,0 +1,13 @@
+<Project Sdk="Microsoft.NET.Sdk.Web">
+  <!-- shopflow: the demo target app Vigil watches. Orders API + Kafka producer/consumer with
+       runtime-toggleable bugs (see Faults/). Not a Vigil platform service. -->
+  <ItemGroup>
+    <InternalsVisibleTo Include="Shopflow.Tests" />
+  </ItemGroup>
+  <ItemGroup>
+    <ProjectReference Include="../../../../libs/dotnet/Vigil.ServiceDefaults/Vigil.ServiceDefaults.csproj" />
+    <PackageReference Include="Npgsql" />
+    <PackageReference Include="Npgsql.OpenTelemetry" />
+    <PackageReference Include="Confluent.Kafka" />
+  </ItemGroup>
+</Project>

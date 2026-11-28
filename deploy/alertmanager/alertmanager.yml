@@ -1,0 +1,16 @@
+# Alertmanager routes every alert to the orchestrator's ingest webhook (CLAUDE.md §4, §5).
+# The orchestrator endpoint arrives in Phase 3; until then deliveries fail and are retried
+# (visible in Alertmanager logs) while alerts stay inspectable at http://localhost:9093.
+route:
+  receiver: vigil-orchestrator
+  group_by: [alertname, namespace, service]
+  group_wait: 10s
+  group_interval: 1m
+  repeat_interval: 1h
+
+receivers:
+  - name: vigil-orchestrator
+    webhook_configs:
+      - url: http://orchestrator:8080/webhooks/alertmanager
+        send_resolved: true
+        max_alerts: 50

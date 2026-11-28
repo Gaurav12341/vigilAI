@@ -1,6 +1,8 @@
 # CLAUDE.md — Vigil: Autonomous On-Call Platform
 
 > Persistent context for Claude Code. Read this fully before every task. If something here conflicts with a later instruction from me in chat, follow the chat instruction and propose an update to this file.
+>
+> **Starting a new session? Read [`Phases.md`](Phases.md) → "Current status" first.** It says what is done, what is next, and how to bring the stack up. Update it at the end of every phase.
 
 ---
 

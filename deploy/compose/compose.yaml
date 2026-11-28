@@ -1,6 +1,6 @@
-# Vigil `lite` profile: infrastructure only (Kafka, Postgres, Apicurio, LiteLLM, Grafana LGTM).
-# Platform services are added to this file as they are built (Phase 1+).
-# Memory limits cap the stack at ~4.8 GB; actual use is lower (see `make mem`).
+# Vigil `lite` profile: infrastructure (Kafka, Postgres, Apicurio, LiteLLM, Grafana LGTM,
+# Alertmanager) + the shopflow demo app. Platform services are added as they are built.
+# Memory limits cap the stack at ~5.3 GB; actual use is ~2 GB (see `make mem`).
 name: vigil
 
 services:
@@ -117,11 +117,16 @@ services:
       - "3000:3000" # Grafana
       - "4317:4317" # OTLP gRPC
       - "4318:4318" # OTLP HTTP
+      - "9090:9090" # Prometheus (queried by mcp-tools obs.promql)
+      - "3100:3100" # Loki (obs.logql)
+      - "3200:3200" # Tempo (obs.traceql)
     environment:
       GF_ANALYTICS_REPORTING_ENABLED: "false"
       GF_ANALYTICS_CHECK_FOR_UPDATES: "false"
     volumes:
       - lgtm-data:/data
+      - ../grafana/prometheus.yaml:/otel-lgtm/prometheus.yaml:ro
+      - ../alertmanager/rules:/otel-lgtm/rules:ro
     # The image's own healthcheck has no start period; on 2 vCPUs startup takes >90s.
     healthcheck:
       test: ["CMD", "/otel-lgtm/docker/healthcheck.sh"]
@@ -130,6 +135,50 @@ services:
       retries: 30
       start_period: 120s
     mem_limit: 1536m
+
+  alertmanager:
+    image: prom/alertmanager:v0.35.0
+    ports:
+      - "9093:9093"
+    command:
+      - --config.file=/etc/alertmanager/alertmanager.yml
+      - --storage.path=/alertmanager
+    volumes:
+      - ../alertmanager/alertmanager.yml:/etc/alertmanager/alertmanager.yml:ro
+    healthcheck:
+      test: ["CMD", "wget", "-qO-", "http://localhost:9093/-/ready"]
+      interval: 5s
+      timeout: 5s
+      retries: 20
+    mem_limit: 128m
+
+  # ---- demo target app (not a Vigil platform service)
+  shopflow:
+    build:
+      context: ../..
+      dockerfile: demo/shopflow/Dockerfile
+    image: vigil/shopflow:dev
+    ports:
+      - "8090:8080"
+    environment:
+      ConnectionStrings__Shopflow: Host=postgres;Database=shopflow;Username=${POSTGRES_USER};Password=${POSTGRES_PASSWORD}
+      KAFKA_BOOTSTRAP: kafka:19092
+      DB_POOL_SIZE: "20"
+      SHOPFLOW_ADMIN_TOKEN: ${SHOPFLOW_ADMIN_TOKEN:-}
+      DEPLOYMENT_ENVIRONMENT: lite
+      OTEL_EXPORTER_OTLP_ENDPOINT: http://lgtm:4318
+      OTEL_EXPORTER_OTLP_PROTOCOL: http/protobuf
+      OTEL_METRIC_EXPORT_INTERVAL: "10000"
+    depends_on:
+      postgres:
+        condition: service_healthy
+      kafka-init:
+        condition: service_completed_successfully
+      lgtm:
+        condition: service_healthy
+    # Like a Kubernetes pod: the memory_leak fault ends in an OOM kill and a restart.
+    restart: unless-stopped
+    mem_limit: 384m
 
 volumes:
   kafka-data:

@@ -4,8 +4,9 @@
 investigates them with real tools, proposes a fix, waits for approval, applies it safely, and
 verifies the result. Every step is traced and measured.
 
-> **Status: Phase 0 (skeleton).** The repo has contracts, codegen, service skeletons, the local
-> infrastructure stack and CI. No agent behaviour exists yet. See [Phases.md](Phases.md).
+> **Status: Phase 1 of 10 complete.** Contracts, codegen, the local stack, CI, and the `shopflow`
+> demo app with seedable bugs, OpenTelemetry and symptom-based alerting are in place. No agent
+> behaviour exists yet. Progress and next steps: [Phases.md](Phases.md).
 
 ```mermaid
 flowchart TB
@@ -44,11 +45,19 @@ Node 24 and uv:
 ```bash
 make env        # creates .env (picks up GROQ/GEMINI/OPENROUTER keys from your environment)
 make bootstrap  # uv sync + npm ci + dotnet restore
-make up         # Kafka, Postgres, Apicurio, LiteLLM, Grafana LGTM; registers schemas
+make up         # Kafka, Postgres, Apicurio, LiteLLM, Grafana LGTM, Alertmanager + shopflow demo app
 make smoke      # verifies every component
+make demo-phase1  # inject a bug -> watch the alert fire -> find the slow trace in Tempo
 ```
 
-Grafana: http://localhost:3000 · LiteLLM: http://localhost:4000 · Apicurio: http://localhost:8081
+Grafana :3000 · Prometheus :9090 · Tempo :3200 · Alertmanager :9093 · LiteLLM :4000 · Apicurio :8081 · shopflow :8090
+
+### The demo target: shopflow
+
+[`demo/shopflow`](demo/shopflow/README.md) is a small orders service (Postgres + Kafka) with six
+runtime-toggleable bugs: slow query, N+1, bad pool size, memory leak, poison message, slow
+downstream. `make fault-on FAULT=slow_query` breaks it, and Vigil's job is to notice, diagnose and fix
+it. Fault state is deliberately invisible to telemetry, so agents must reason from symptoms.
 
 ## Development
 
@@ -63,6 +72,6 @@ make help       # all targets
 | .NET | .NET 10, ASP.NET Core minimal APIs, xUnit v3 |
 | Python | Python 3.13, uv, FastAPI, Pydantic v2, ruff, mypy (strict) |
 | Node | Node 24, TypeScript 6 (strict), Next.js 16, Tailwind 4, zod 4, Vitest |
-| Infra | Kafka 4.4 (KRaft), Postgres 18, Apicurio Registry 3.3, LiteLLM, Grafana LGTM |
+| Infra | Kafka 4.4 (KRaft), Postgres 18, Apicurio Registry 3.3, LiteLLM, Grafana LGTM (Prometheus 3, Loki, Tempo), Alertmanager, k6 |
 
 Contracts and topic conventions: [contracts/README.md](contracts/README.md).

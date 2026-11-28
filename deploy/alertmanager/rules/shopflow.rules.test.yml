@@ -1,0 +1,126 @@
+# promtool unit tests: `make rules-test`. Each alert fires on its symptom and stays quiet
+# on healthy traffic.
+rule_files:
+  - shopflow.rules.yml
+evaluation_interval: 15s
+
+tests:
+  - name: healthy traffic raises nothing
+    interval: 15s
+    input_series:
+      - series: 'http_server_request_duration_seconds_bucket{job="shopflow/shopflow",http_route="/orders/{id:guid}",le="0.1"}'
+        values: "0+30x40"
+      - series: 'http_server_request_duration_seconds_bucket{job="shopflow/shopflow",http_route="/orders/{id:guid}",le="0.5"}'
+        values: "0+30x40"
+      - series: 'http_server_request_duration_seconds_bucket{job="shopflow/shopflow",http_route="/orders/{id:guid}",le="+Inf"}'
+        values: "0+30x40"
+      - series: 'http_server_request_duration_seconds_count{job="shopflow/shopflow",http_route="/orders/{id:guid}",http_response_status_code="200"}'
+        values: "0+30x40"
+      - series: 'dotnet_process_memory_working_set_bytes{job="shopflow/shopflow",service_name="shopflow"}'
+        values: "120000000x40"
+      - series: 'shopflow_consumer_lag{job="shopflow/shopflow",service_name="shopflow"}'
+        values: "3x40"
+    alert_rule_test:
+      - { eval_time: 9m, alertname: ShopflowHighLatency, exp_alerts: [] }
+      - { eval_time: 9m, alertname: ShopflowHighErrorRate, exp_alerts: [] }
+      - { eval_time: 9m, alertname: ShopflowMemoryHigh, exp_alerts: [] }
+      - { eval_time: 9m, alertname: ShopflowConsumerLagHigh, exp_alerts: [] }
+      - { eval_time: 9m, alertname: ShopflowDeadLetters, exp_alerts: [] }
+
+  - name: slow requests fire ShopflowHighLatency
+    interval: 15s
+    input_series:
+      # every request lands between 0.5s and +Inf
+      - series: 'http_server_request_duration_seconds_bucket{job="shopflow/shopflow",http_route="/orders/{id:guid}",le="0.5"}'
+        values: "0x40"
+      - series: 'http_server_request_duration_seconds_bucket{job="shopflow/shopflow",http_route="/orders/{id:guid}",le="1"}'
+        values: "0+10x40"
+      - series: 'http_server_request_duration_seconds_bucket{job="shopflow/shopflow",http_route="/orders/{id:guid}",le="+Inf"}'
+        values: "0+10x40"
+      - series: 'http_server_request_duration_seconds_count{job="shopflow/shopflow",http_route="/orders/{id:guid}",http_response_status_code="200"}'
+        values: "0+10x40"
+    alert_rule_test:
+      - eval_time: 5m
+        alertname: ShopflowHighLatency
+        exp_alerts:
+          - exp_labels:
+              {
+                severity: warning,
+                namespace: shopflow,
+                service: shopflow,
+                http_route: "/orders/{id:guid}",
+              }
+            exp_annotations:
+              summary: "p99 latency above 500ms on /orders/{id:guid}"
+              description: "p99 request latency for route /orders/{id:guid} is 995ms (threshold 500ms) over the last 2m."
+
+  - name: 5xx responses fire ShopflowHighErrorRate
+    interval: 15s
+    input_series:
+      - series: 'http_server_request_duration_seconds_count{job="shopflow/shopflow",http_route="/orders",http_response_status_code="201"}'
+        values: "0+9x40"
+      - series: 'http_server_request_duration_seconds_count{job="shopflow/shopflow",http_route="/orders",http_response_status_code="500"}'
+        values: "0+1x40"
+    alert_rule_test:
+      - eval_time: 5m
+        alertname: ShopflowHighErrorRate
+        exp_alerts:
+          - exp_labels:
+              { severity: critical, namespace: shopflow, service: shopflow, http_route: "/orders" }
+            exp_annotations:
+              summary: "5xx ratio above 5% on /orders"
+              description: "10% of requests to /orders returned 5xx over the last 2m."
+
+  - name: growing working set fires ShopflowMemoryHigh
+    interval: 15s
+    input_series:
+      - series: 'dotnet_process_memory_working_set_bytes{job="shopflow/shopflow",service_name="shopflow"}'
+        values: "100000000+10000000x40"
+    alert_rule_test:
+      - eval_time: 3m
+        alertname: ShopflowMemoryHigh
+        exp_alerts: []
+      - eval_time: 8m
+        alertname: ShopflowMemoryHigh
+        exp_alerts:
+          - exp_labels:
+              { severity: warning, namespace: shopflow, service: shopflow, service_name: shopflow }
+            exp_annotations:
+              summary: "shopflow working set above 250MiB"
+              description: "Process working set is 400.5MiB (container limit 384MiB)."
+
+  - name: lag fires ShopflowConsumerLagHigh
+    interval: 15s
+    input_series:
+      - series: 'shopflow_consumer_lag{job="shopflow/shopflow",service_name="shopflow"}'
+        values: "0+20x40"
+    alert_rule_test:
+      - eval_time: 6m
+        alertname: ShopflowConsumerLagHigh
+        exp_alerts:
+          - exp_labels:
+              { severity: warning, namespace: shopflow, service: shopflow, service_name: shopflow }
+            exp_annotations:
+              summary: "fulfillment consumer lag above 100 messages"
+              description: "Consumer group shopflow-fulfillment is 480 messages behind on shopflow.orders.v1."
+
+  - name: dead letters fire ShopflowDeadLetters
+    interval: 15s
+    input_series:
+      - series: 'shopflow_messages_dead_lettered_total{job="shopflow/shopflow",service_name="shopflow",error_type="deserialization"}'
+        values: "0 0 0 0 1+1x36"
+    alert_rule_test:
+      - eval_time: 4m
+        alertname: ShopflowDeadLetters
+        exp_alerts:
+          - exp_labels:
+              {
+                severity: warning,
+                namespace: shopflow,
+                service: shopflow,
+                service_name: shopflow,
+                dlq_topic: shopflow.orders.dlq,
+              }
+            exp_annotations:
+              summary: "messages are being dead-lettered"
+              description: "13 messages sent to shopflow.orders.dlq in the last 5m."

@@ -7,6 +7,7 @@ import uvicorn
 from fastapi import FastAPI, Response, status
 
 from vigil_service.logging import configure_json_logging
+from vigil_service.telemetry import configure_telemetry, instrument_app
 
 ReadinessCheck = Callable[[], Awaitable[bool]]
 
@@ -21,7 +22,9 @@ def create_app(service: str, *, ready: ReadinessCheck = _always_ready) -> FastAP
     Liveness only says the process is serving requests. Readiness runs ``ready``,
     which services use to check their dependencies (Kafka, MCP server, ...).
     """
+    configure_telemetry(service)
     app = FastAPI(title=service, docs_url=None, redoc_url=None)
+    instrument_app(app)
 
     @app.get("/health/live")
     async def live() -> dict[str, str]:
@@ -40,6 +43,7 @@ def create_app(service: str, *, ready: ReadinessCheck = _always_ready) -> FastAP
 def run(app: FastAPI, service: str) -> None:
     """Serve ``app`` with uvicorn. Config from env; SIGTERM triggers graceful shutdown."""
     configure_json_logging(service, os.environ.get("LOG_LEVEL", "INFO"))
+    configure_telemetry(service)  # after logging setup so the OTLP log handler is kept
     uvicorn.run(
         app,
         host=os.environ.get("HOST", "0.0.0.0"),  # noqa: S104 - containers must bind all interfaces

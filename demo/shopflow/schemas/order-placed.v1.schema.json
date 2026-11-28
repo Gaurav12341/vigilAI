@@ -1,0 +1,29 @@
+{
+  "$schema": "https://json-schema.org/draft/2020-12/schema",
+  "$id": "https://vigil.dev/shopflow/order-placed.v1.schema.json",
+  "title": "OrderPlaced",
+  "description": "shopflow event on topic shopflow.orders.v1, consumed by the fulfillment consumer. Messages that fail this schema go to shopflow.orders.dlq.",
+  "type": "object",
+  "additionalProperties": false,
+  "required": ["orderId", "customerId", "items", "total", "placedAt"],
+  "properties": {
+    "orderId": { "type": "string", "format": "uuid" },
+    "customerId": { "type": "integer", "minimum": 1 },
+    "items": {
+      "type": "array",
+      "minItems": 1,
+      "items": {
+        "type": "object",
+        "additionalProperties": false,
+        "required": ["sku", "quantity", "unitPrice"],
+        "properties": {
+          "sku": { "type": "string", "minLength": 1 },
+          "quantity": { "type": "integer", "minimum": 1 },
+          "unitPrice": { "type": "number", "minimum": 0 }
+        }
+      }
+    },
+    "total": { "type": "number", "minimum": 0 },
+    "placedAt": { "type": "string", "format": "date-time" }
+  }
+}

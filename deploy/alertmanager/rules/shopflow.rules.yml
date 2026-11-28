@@ -1,0 +1,76 @@
+# Symptom-based alerts for the shopflow demo app (Prometheus rule format; reused as a
+# PrometheusRule in the kind profile, Phase 8). Alerts describe WHAT is wrong, never WHY:
+# no fault names or root-cause hints. Finding the cause is the RCA agent's job and an eval
+# would be meaningless if the alert gave it away.
+groups:
+  - name: shopflow.http
+    rules:
+      - alert: ShopflowHighLatency
+        expr: |
+          histogram_quantile(0.99,
+            sum by (le, http_route) (rate(http_server_request_duration_seconds_bucket{job="shopflow/shopflow"}[2m])))
+          > 0.5
+          and on (http_route)
+          sum by (http_route) (rate(http_server_request_duration_seconds_count{job="shopflow/shopflow"}[2m])) > 0.2
+        for: 1m
+        labels:
+          severity: warning
+          namespace: shopflow
+          service: shopflow
+        annotations:
+          summary: "p99 latency above 500ms on {{ $labels.http_route }}"
+          description: "p99 request latency for route {{ $labels.http_route }} is {{ $value | humanizeDuration }} (threshold 500ms) over the last 2m."
+
+      - alert: ShopflowHighErrorRate
+        expr: |
+          sum by (http_route) (rate(http_server_request_duration_seconds_count{job="shopflow/shopflow", http_response_status_code=~"5.."}[2m]))
+          /
+          sum by (http_route) (rate(http_server_request_duration_seconds_count{job="shopflow/shopflow"}[2m]))
+          > 0.05
+        for: 1m
+        labels:
+          severity: critical
+          namespace: shopflow
+          service: shopflow
+        annotations:
+          summary: "5xx ratio above 5% on {{ $labels.http_route }}"
+          description: "{{ $value | humanizePercentage }} of requests to {{ $labels.http_route }} returned 5xx over the last 2m."
+
+  - name: shopflow.runtime
+    rules:
+      - alert: ShopflowMemoryHigh
+        # Container limit is 384Mi in the lite profile.
+        expr: max by (service_name) (dotnet_process_memory_working_set_bytes{job="shopflow/shopflow"}) > 250 * 1024 * 1024
+        for: 1m
+        labels:
+          severity: warning
+          namespace: shopflow
+          service: shopflow
+        annotations:
+          summary: "shopflow working set above 250MiB"
+          description: "Process working set is {{ $value | humanize1024 }}B (container limit 384MiB)."
+
+  - name: shopflow.messaging
+    rules:
+      - alert: ShopflowConsumerLagHigh
+        expr: max by (service_name) (shopflow_consumer_lag{job="shopflow/shopflow"}) > 100
+        for: 2m
+        labels:
+          severity: warning
+          namespace: shopflow
+          service: shopflow
+        annotations:
+          summary: "fulfillment consumer lag above 100 messages"
+          description: "Consumer group shopflow-fulfillment is {{ $value }} messages behind on shopflow.orders.v1."
+
+      - alert: ShopflowDeadLetters
+        expr: sum by (service_name) (increase(shopflow_messages_dead_lettered_total{job="shopflow/shopflow"}[5m])) > 0
+        for: 1m
+        labels:
+          severity: warning
+          namespace: shopflow
+          service: shopflow
+          dlq_topic: shopflow.orders.dlq
+        annotations:
+          summary: "messages are being dead-lettered"
+          description: "{{ $value | humanize }} messages sent to shopflow.orders.dlq in the last 5m."

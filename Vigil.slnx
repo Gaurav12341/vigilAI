@@ -15,4 +15,8 @@
     <Project Path="services/dlq-agent/src/Vigil.DlqAgent/Vigil.DlqAgent.csproj" />
     <Project Path="services/dlq-agent/tests/Vigil.DlqAgent.Tests/Vigil.DlqAgent.Tests.csproj" />
   </Folder>
+  <Folder Name="/demo/shopflow/">
+    <Project Path="demo/shopflow/src/Shopflow/Shopflow.csproj" />
+    <Project Path="demo/shopflow/tests/Shopflow.Tests/Shopflow.Tests.csproj" />
+  </Folder>
 </Solution>

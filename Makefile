@@ -83,10 +83,11 @@ ci: lint build test contracts-check ## Everything CI runs
 .PHONY: up
 up: ## Start the lite stack and register schemas
 	@[[ -f .env ]] || { echo "No .env: run 'make env' first"; exit 1; }
-	$(COMPOSE) up -d --wait kafka postgres apicurio litellm lgtm
+	$(COMPOSE) up -d --wait kafka postgres apicurio litellm lgtm alertmanager
 	$(COMPOSE) up kafka-init --exit-code-from kafka-init
 	scripts/register-schemas.sh
-	@echo "Grafana http://localhost:3000 · LiteLLM http://localhost:4000 · Apicurio http://localhost:8081 · Kafka localhost:9092 · Postgres localhost:5432"
+	$(COMPOSE) up -d --build --wait shopflow
+	@echo "Grafana :3000 · Prometheus :9090 · Tempo :3200 · Loki :3100 · Alertmanager :9093 · LiteLLM :4000 · Apicurio :8081 · shopflow :8090 · Kafka :9092 · Postgres :5432"
 
 .PHONY: down
 down: ## Stop the lite stack (keeps volumes)
@@ -107,6 +108,37 @@ mem: ## Memory use per container
 .PHONY: smoke
 smoke: ## Check the running lite stack is healthy
 	scripts/smoke-lite.sh
+
+# ---------------------------------------------------------------- demo app + alerting
+DURATION ?= 3m
+VUS ?= 10
+.PHONY: traffic
+traffic: ## Drive shopflow with k6 (DURATION=3m VUS=10)
+	docker run --rm -i --network vigil_default -e DURATION=$(DURATION) -e VUS=$(VUS) grafana/k6:2.4.0 run - < deploy/k6/shopflow-traffic.js
+
+FAULT ?= slow_query
+.PHONY: fault-on fault-off faults
+fault-on: ## Enable a shopflow fault (FAULT=slow_query|memory_leak|poison_message|n_plus_one|bad_pool_size|slow_downstream)
+	curl -fsS -X PUT -H 'Content-Type: application/json' -H "X-Admin-Token: $${SHOPFLOW_ADMIN_TOKEN:-}" -d '{"enabled": true}' http://localhost:8090/admin/faults/$(FAULT); echo
+fault-off: ## Disable all shopflow faults
+	curl -fsS -X DELETE -H "X-Admin-Token: $${SHOPFLOW_ADMIN_TOKEN:-}" http://localhost:8090/admin/faults; echo "faults reset"
+faults: ## Show shopflow fault state
+	curl -fsS -H "X-Admin-Token: $${SHOPFLOW_ADMIN_TOKEN:-}" http://localhost:8090/admin/faults; echo
+
+.PHONY: alerts
+alerts: ## Show active alerts in Alertmanager
+	@curl -fsS 'http://localhost:9093/api/v2/alerts?active=true' | python3 -c 'import sys,json; [print(a["labels"]["alertname"], "-", a["annotations"].get("summary","")) for a in json.load(sys.stdin)] or print("no active alerts")'
+
+.PHONY: rules-test
+rules-test: ## Validate alert rules + Alertmanager config, run promtool rule unit tests
+	docker run --rm -v "$$PWD/deploy/alertmanager/rules:/rules:ro" -w /rules --entrypoint promtool prom/prometheus:v3.16.0 check rules shopflow.rules.yml
+	docker run --rm -v "$$PWD/deploy/alertmanager/rules:/rules:ro" -w /rules --entrypoint promtool prom/prometheus:v3.16.0 test rules shopflow.rules.test.yml
+	docker run --rm -v "$$PWD/deploy/grafana:/c:ro" -v "$$PWD/deploy/alertmanager/rules:/otel-lgtm/rules:ro" --entrypoint promtool prom/prometheus:v3.16.0 check config /c/prometheus.yaml
+	docker run --rm -v "$$PWD/deploy/alertmanager:/c:ro" --entrypoint amtool prom/alertmanager:v0.35.0 check-config /c/alertmanager.yml
+
+.PHONY: demo-phase1
+demo-phase1: ## Phase 1 acceptance: fault -> alert -> slow trace in Tempo (FAULT, ALERT optional)
+	scripts/demo-phase1.sh $(FAULT) $(or $(ALERT),ShopflowHighLatency)
 
 .PHONY: up-full
 up-full: ## kind + Helm full profile (Phase 8)
