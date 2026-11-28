@@ -1,0 +1,20 @@
+{
+  "$schema": "https://json-schema.org/draft/2020-12/schema",
+  "$id": "https://vigil.dev/contracts/approval-decision.v1.schema.json",
+  "title": "ApprovalDecision",
+  "description": "Human or policy decision on a proposal. Topic: vigil.decisions.v1. CloudEvents type: dev.vigil.approval-decision.v1.",
+  "type": "object",
+  "additionalProperties": false,
+  "required": ["proposalId", "decision", "by", "reason", "at"],
+  "properties": {
+    "proposalId": { "type": "string", "minLength": 1 },
+    "decision": { "type": "string", "enum": ["approved", "rejected"] },
+    "by": {
+      "type": "string",
+      "minLength": 1,
+      "description": "User id, or 'policy:auto-approve' for automatic approvals."
+    },
+    "reason": { "type": "string" },
+    "at": { "type": "string", "format": "date-time" }
+  }
+}

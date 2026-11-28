@@ -1,0 +1,16 @@
+{
+  "$schema": "https://json-schema.org/draft/2020-12/schema",
+  "$id": "https://vigil.dev/contracts/diagnosis.v1.schema.json",
+  "title": "Diagnosis",
+  "description": "rca-agent result returned over A2A (CLAUDE.md §8.1).",
+  "type": "object",
+  "additionalProperties": false,
+  "required": ["rootCause", "category", "confidence", "evidence", "proposedAction"],
+  "properties": {
+    "rootCause": { "type": "string", "minLength": 1 },
+    "category": { "$ref": "common.schema.json#/$defs/RcaCategory" },
+    "confidence": { "type": "number", "minimum": 0, "maximum": 1 },
+    "evidence": { "type": "array", "items": { "$ref": "common.schema.json#/$defs/Evidence" } },
+    "proposedAction": { "$ref": "common.schema.json#/$defs/ProposedAction" }
+  }
+}

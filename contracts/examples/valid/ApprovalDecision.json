@@ -1,0 +1,7 @@
+{
+  "proposalId": "prop-0001",
+  "decision": "approved",
+  "by": "user:oncall",
+  "reason": "Evidence matches OOM pattern",
+  "at": "2026-11-28T10:17:45Z"
+}

@@ -1,0 +1,22 @@
+{
+  "name": "@vigil/contracts",
+  "version": "0.1.0",
+  "private": true,
+  "description": "Generated zod 4 schemas and TS types for Vigil contracts (src/contracts.ts is generated).",
+  "type": "module",
+  "exports": {
+    ".": {
+      "types": "./dist/index.d.ts",
+      "default": "./dist/index.js"
+    }
+  },
+  "files": ["dist"],
+  "scripts": {
+    "build": "tsc -p tsconfig.build.json",
+    "typecheck": "tsc -p tsconfig.json --noEmit",
+    "test": "vitest run"
+  },
+  "dependencies": {
+    "zod": "4.6.7"
+  }
+}

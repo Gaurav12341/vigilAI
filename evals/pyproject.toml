@@ -1,0 +1,13 @@
+[project]
+name = "vigil-eval"
+version = "0.1.0"
+description = "Vigil evaluation CLI: inject faults, wait for outcomes, score, report. Phase 0 skeleton."
+requires-python = ">=3.13"
+dependencies = ["vigil-contracts"]
+
+[project.scripts]
+vigil-eval = "vigil_eval.cli:main"
+
+[build-system]
+requires = ["uv_build>=0.13.8,<0.14"]
+build-backend = "uv_build"

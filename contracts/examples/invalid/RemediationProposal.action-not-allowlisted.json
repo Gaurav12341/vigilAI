@@ -1,0 +1,17 @@
+{
+  "proposalId": "p",
+  "incidentId": "i",
+  "action": "delete_namespace",
+  "params": {},
+  "evidence": [],
+  "risk": "low",
+  "blastRadius": "everything",
+  "rollbackPlan": "none",
+  "verification": {
+    "description": "d",
+    "promql": "up",
+    "comparator": "eq",
+    "threshold": 1,
+    "windowSeconds": 60
+  }
+}

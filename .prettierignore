@@ -1,0 +1,10 @@
+node_modules
+dist
+.next
+.venv
+**/bin
+**/obj
+contracts/generated
+*.md
+uv.lock
+package-lock.json

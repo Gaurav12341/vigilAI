@@ -1,0 +1,18 @@
+{
+  "$schema": "https://json-schema.org/draft/2020-12/schema",
+  "$id": "https://vigil.dev/contracts/action-result.v1.schema.json",
+  "title": "ActionResult",
+  "description": "Outcome of an executor action including verification. Topic: vigil.actions.v1. CloudEvents type: dev.vigil.action-result.v1.",
+  "type": "object",
+  "additionalProperties": false,
+  "required": ["proposalId", "status", "verification", "rolledBack"],
+  "properties": {
+    "proposalId": { "type": "string", "minLength": 1 },
+    "status": {
+      "type": "string",
+      "enum": ["succeeded", "failed", "rejected_not_allowlisted", "dry_run_failed"]
+    },
+    "verification": { "$ref": "common.schema.json#/$defs/VerificationResult" },
+    "rolledBack": { "type": "boolean" }
+  }
+}

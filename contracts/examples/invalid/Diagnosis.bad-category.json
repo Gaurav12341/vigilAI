@@ -1,0 +1,7 @@
+{
+  "rootCause": "x",
+  "category": "cosmic_rays",
+  "confidence": 0.5,
+  "evidence": [],
+  "proposedAction": { "action": "restart_deployment", "params": {} }
+}

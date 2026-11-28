@@ -1,0 +1,8 @@
+<Project Sdk="Microsoft.NET.Sdk">
+  <!-- Generated contract types (contracts/codegen). The .g.cs file is committed; regenerate with `make contracts`. -->
+  <PropertyGroup>
+    <IsPackable>false</IsPackable>
+    <!-- Generated code is exempt from style analyzers but still compiled with nullable + warnings-as-errors. -->
+    <EnforceCodeStyleInBuild>false</EnforceCodeStyleInBuild>
+  </PropertyGroup>
+</Project>

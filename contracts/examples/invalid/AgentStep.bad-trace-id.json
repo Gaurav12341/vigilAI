@@ -1,0 +1,8 @@
+{
+  "incidentId": "i",
+  "stepId": "s",
+  "agent": "rca-agent",
+  "kind": "thought",
+  "summary": "x",
+  "traceId": "not-a-trace"
+}

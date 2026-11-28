@@ -1,0 +1,13 @@
+{
+  "fixId": "fix-0001",
+  "topic": "shopflow.orders.dlq",
+  "classification": "schema_drift",
+  "errorSignature": "required property 'customerId' missing; found 'customer_id'",
+  "messageCount": 182,
+  "fixType": "json_transform",
+  "transform": [
+    { "op": "rename", "path": "/customer_id", "to": "/customerId" },
+    { "op": "cast", "path": "/quantity", "to": "integer" }
+  ],
+  "validation": { "sampleSize": 50, "passed": 50, "failed": 0 }
+}

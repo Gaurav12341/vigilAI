@@ -1,0 +1,8 @@
+{
+  "signalId": "sig-01JDX4Q7Z3",
+  "source": "alertmanager",
+  "kind": "PodOOMKilled",
+  "labels": { "namespace": "shopflow", "deployment": "orders", "severity": "critical" },
+  "firstSeen": "2026-11-28T10:15:30Z",
+  "fingerprint": "5f1c9a2e7b3d4c10"
+}

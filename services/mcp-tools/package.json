@@ -1,0 +1,17 @@
+{
+  "name": "@vigil/mcp-tools",
+  "version": "0.1.0",
+  "private": true,
+  "description": "Read-only MCP tool server (k8s.*, obs.*, kafka.*, load.*). Phase 0 skeleton: health endpoints only.",
+  "type": "module",
+  "main": "dist/main.js",
+  "scripts": {
+    "build": "tsc -p tsconfig.build.json",
+    "typecheck": "tsc -p tsconfig.json --noEmit",
+    "test": "vitest run",
+    "start": "node dist/main.js"
+  },
+  "dependencies": {
+    "@vigil/contracts": "0.1.0"
+  }
+}

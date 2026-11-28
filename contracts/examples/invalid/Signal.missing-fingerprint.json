@@ -1,0 +1,7 @@
+{
+  "signalId": "s",
+  "source": "alertmanager",
+  "kind": "PodOOMKilled",
+  "labels": {},
+  "firstSeen": "2026-11-28T10:15:30Z"
+}

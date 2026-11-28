@@ -1,0 +1,25 @@
+{
+  "$schema": "https://json-schema.org/draft/2020-12/schema",
+  "$id": "https://vigil.dev/contracts/signal.v1.schema.json",
+  "title": "Signal",
+  "description": "A deduplicated, fingerprinted detection signal. Topic: vigil.signals.v1. CloudEvents type: dev.vigil.signal.v1.",
+  "type": "object",
+  "additionalProperties": false,
+  "required": ["signalId", "source", "kind", "labels", "firstSeen", "fingerprint"],
+  "properties": {
+    "signalId": { "type": "string", "minLength": 1 },
+    "source": { "type": "string", "enum": ["alertmanager", "dlq_watcher", "manual"] },
+    "kind": {
+      "type": "string",
+      "minLength": 1,
+      "description": "Alert name or DLQ topic, e.g. PodOOMKilled."
+    },
+    "labels": { "type": "object", "additionalProperties": { "type": "string" } },
+    "firstSeen": { "type": "string", "format": "date-time" },
+    "fingerprint": {
+      "type": "string",
+      "minLength": 1,
+      "description": "Stable hash used for dedupe."
+    }
+  }
+}

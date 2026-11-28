@@ -1,0 +1,7 @@
+{
+  "iteration": 2,
+  "knob": "db_pool_size",
+  "from": 5,
+  "to": 20,
+  "rationale": "Pool wait time dominates slow spans at p99"
+}

@@ -1,0 +1,6 @@
+{
+  "proposalId": "prop-0001",
+  "status": "succeeded",
+  "verification": { "passed": true, "observed": 0, "detail": "0 restarts in 300s window" },
+  "rolledBack": false
+}

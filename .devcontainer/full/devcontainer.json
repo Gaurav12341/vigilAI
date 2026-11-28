@@ -1,0 +1,75 @@
+{
+  "name": "Vigil full (4-core: kind + Helm + k6)",
+  "image": "mcr.microsoft.com/devcontainers/base:3.0.8-ubuntu24.04",
+  "containerEnv": {
+    "NEXT_TELEMETRY_DISABLED": "1",
+    "DOTNET_CLI_TELEMETRY_OPTOUT": "1",
+    "DOTNET_NOLOGO": "1",
+    "UV_LINK_MODE": "copy"
+  },
+  "postCreateCommand": "bash .devcontainer/post-create.sh",
+  "postStartCommand": "bash .devcontainer/post-start.sh",
+  "forwardPorts": [3000, 3001, 4000, 8081, 8080],
+  "portsAttributes": {
+    "3000": {
+      "label": "Grafana",
+      "onAutoForward": "silent"
+    },
+    "3001": {
+      "label": "Console",
+      "onAutoForward": "notify"
+    },
+    "4000": {
+      "label": "LiteLLM",
+      "onAutoForward": "silent"
+    },
+    "8081": {
+      "label": "Apicurio",
+      "onAutoForward": "silent"
+    }
+  },
+  "customizations": {
+    "vscode": {
+      "extensions": [
+        "ms-dotnettools.csdevkit",
+        "ms-python.python",
+        "charliermarsh.ruff",
+        "dbaeumer.vscode-eslint",
+        "esbenp.prettier-vscode",
+        "bradlc.vscode-tailwindcss",
+        "ms-azuretools.vscode-containers"
+      ]
+    }
+  },
+  "hostRequirements": {
+    "cpus": 4,
+    "memory": "16gb",
+    "storage": "32gb"
+  },
+  "features": {
+    "ghcr.io/devcontainers/features/docker-in-docker:4": {
+      "moby": true
+    },
+    "ghcr.io/devcontainers/features/dotnet:2": {
+      "version": "10.0"
+    },
+    "ghcr.io/devcontainers/features/node:2": {
+      "version": "24",
+      "pnpmVersion": "none"
+    },
+    "ghcr.io/devcontainers-extra/features/uv:1": {
+      "version": "0.13.8"
+    },
+    "ghcr.io/devcontainers/features/kubectl-helm-minikube:1": {
+      "version": "1.37",
+      "helm": "4.3.1",
+      "minikube": "none"
+    },
+    "ghcr.io/devcontainers-extra/features/kind:1": {
+      "version": "0.33.0"
+    },
+    "ghcr.io/devcontainers-extra/features/k6:1": {
+      "version": "2.4.0"
+    }
+  }
+}

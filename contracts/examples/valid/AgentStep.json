@@ -1,0 +1,8 @@
+{
+  "incidentId": "inc-0001",
+  "stepId": "step-0003",
+  "agent": "rca-agent",
+  "kind": "tool_call",
+  "summary": "obs.promql container_memory_working_set_bytes{namespace=\"shopflow\",container=\"orders\"}",
+  "traceId": "4bf92f3577b34da6a3ce929d0e0e4736"
+}

@@ -1,0 +1,70 @@
+# uv workspace root (not a package). Members share one lockfile: uv.lock.
+[project]
+name = "vigil-workspace"
+version = "0.0.0"
+requires-python = ">=3.13,<3.14"
+
+[tool.uv]
+package = false
+
+[tool.uv.workspace]
+members = [
+  "contracts/generated/python",
+  "libs/python/vigil-service",
+  "services/rca-agent",
+  "services/perf-agent",
+  "evals",
+]
+
+[tool.uv.sources]
+vigil-contracts = { workspace = true }
+vigil-service = { workspace = true }
+
+[dependency-groups]
+dev = [
+  "ruff==0.17.5",
+  "mypy==2.4.1",
+  "pytest==9.2.0",
+  "pytest-asyncio==1.5.0",
+  "httpx2==2.16.0",
+  "jsonschema==4.26.0",
+  "types-jsonschema==4.26.0.20261006",
+  "datamodel-code-generator==0.96.0",
+]
+
+[tool.ruff]
+line-length = 100
+target-version = "py313"
+extend-exclude = ["contracts/generated"]
+
+[tool.ruff.lint]
+select = ["E", "F", "W", "I", "B", "UP", "N", "S", "ASYNC", "RUF", "PT", "SIM"]
+ignore = []
+
+[tool.ruff.lint.isort]
+known-first-party = ["vigil_contracts", "vigil_service", "vigil_eval", "rca_agent", "perf_agent"]
+
+[tool.ruff.lint.per-file-ignores]
+"**/tests/**" = ["S101"]
+
+[tool.mypy]
+strict = true
+python_version = "3.13"
+plugins = ["pydantic.mypy"]
+exclude = ["contracts/generated/python/src/vigil_contracts/models\\.py$"]
+
+[[tool.mypy.overrides]]
+module = ["vigil_contracts.models"]
+ignore_errors = true
+
+[tool.pytest.ini_options]
+asyncio_mode = "auto"
+asyncio_default_fixture_loop_scope = "function"
+addopts = "--import-mode=importlib"
+testpaths = [
+  "contracts/generated/python/tests",
+  "libs/python/vigil-service/tests",
+  "services/rca-agent/tests",
+  "services/perf-agent/tests",
+  "evals/tests",
+]

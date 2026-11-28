@@ -1,0 +1,13 @@
+[project]
+name = "rca-agent"
+version = "0.1.0"
+description = "Incident RCA agent (A2A server, LangGraph over MCP tools). Phase 0 skeleton."
+requires-python = ">=3.13"
+dependencies = ["vigil-service", "vigil-contracts"]
+
+[project.scripts]
+rca-agent = "rca_agent.main:main"
+
+[build-system]
+requires = ["uv_build>=0.13.8,<0.14"]
+build-backend = "uv_build"

@@ -1,0 +1,16 @@
+{
+  "$schema": "https://json-schema.org/draft/2020-12/schema",
+  "$id": "https://vigil.dev/contracts/config-change.v1.schema.json",
+  "title": "ConfigChange",
+  "description": "perf-agent per-iteration proposal returned over A2A (CLAUDE.md §8.3). Exactly one knob per iteration.",
+  "type": "object",
+  "additionalProperties": false,
+  "required": ["iteration", "knob", "from", "to", "rationale"],
+  "properties": {
+    "iteration": { "type": "integer", "minimum": 1 },
+    "knob": { "$ref": "common.schema.json#/$defs/TuningKnob" },
+    "from": { "type": "number" },
+    "to": { "type": "number" },
+    "rationale": { "type": "string", "minLength": 1 }
+  }
+}

@@ -1,0 +1,57 @@
+{
+  "$schema": "https://json-schema.org/draft/2020-12/schema",
+  "$id": "https://vigil.dev/contracts/dlq-fix.v1.schema.json",
+  "title": "DlqFix",
+  "description": "dlq-agent result returned over A2A (CLAUDE.md §8.2). Validated in-process on a sample; replay happens only in the orchestrator executor.",
+  "type": "object",
+  "additionalProperties": false,
+  "required": [
+    "fixId",
+    "topic",
+    "classification",
+    "errorSignature",
+    "messageCount",
+    "fixType",
+    "transform",
+    "validation"
+  ],
+  "properties": {
+    "fixId": { "type": "string", "minLength": 1 },
+    "topic": {
+      "type": "string",
+      "minLength": 1,
+      "description": "DLQ topic the cluster was sampled from."
+    },
+    "classification": { "$ref": "common.schema.json#/$defs/DlqClassification" },
+    "errorSignature": { "type": "string", "minLength": 1 },
+    "messageCount": {
+      "type": "integer",
+      "minimum": 0,
+      "description": "Messages in this cluster within the bounded sample."
+    },
+    "fixType": {
+      "type": "string",
+      "enum": ["json_transform", "schema_evolution", "retry_with_backoff", "quarantine", "escalate"]
+    },
+    "transform": {
+      "type": "array",
+      "items": { "$ref": "common.schema.json#/$defs/TransformOp" },
+      "description": "Empty unless fixType is json_transform."
+    },
+    "validation": { "$ref": "#/$defs/DlqFixValidation" }
+  },
+  "$defs": {
+    "DlqFixValidation": {
+      "title": "DlqFixValidation",
+      "description": "Result of validating the fix in-process on a bounded sample against the consumer schema.",
+      "type": "object",
+      "additionalProperties": false,
+      "required": ["sampleSize", "passed", "failed"],
+      "properties": {
+        "sampleSize": { "type": "integer", "minimum": 0 },
+        "passed": { "type": "integer", "minimum": 0 },
+        "failed": { "type": "integer", "minimum": 0 }
+      }
+    }
+  }
+}

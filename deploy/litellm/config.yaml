@@ -1,0 +1,37 @@
+# LiteLLM proxy config (CLAUDE.md §2.6). Agents call the proxy with model "vigil-default"
+# and LiteLLM fails over across free-tier providers. Model IDs verified 2026-11-28 against
+# the Groq, Gemini and OpenRouter model listings; re-verify before changing.
+model_list:
+  - model_name: vigil-default
+    litellm_params:
+      model: groq/openai/gpt-oss-120b
+      api_key: os.environ/GROQ_API_KEY
+      rpm: 30
+  - model_name: vigil-fallback-gemini
+    litellm_params:
+      model: gemini/gemini-3.6-flash
+      api_key: os.environ/GEMINI_API_KEY
+      rpm: 10
+  - model_name: vigil-fallback-openrouter
+    litellm_params:
+      model: openrouter/google/gemma-4-31b-it:free
+      api_key: os.environ/OPENROUTER_API_KEY
+      rpm: 20
+  - model_name: vigil-fallback-groq-llama
+    litellm_params:
+      model: groq/llama-3.3-70b-versatile
+      api_key: os.environ/GROQ_API_KEY
+      rpm: 30
+
+router_settings:
+  num_retries: 2
+  timeout: 60
+  fallbacks:
+    - vigil-default: [vigil-fallback-gemini, vigil-fallback-openrouter, vigil-fallback-groq-llama]
+
+litellm_settings:
+  drop_params: true
+  # Response caching for evals arrives in Phase 9 (needs a cache backend).
+
+general_settings:
+  master_key: os.environ/LITELLM_MASTER_KEY

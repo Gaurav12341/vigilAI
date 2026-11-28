@@ -1,0 +1,13 @@
+[project]
+name = "perf-agent"
+version = "0.1.0"
+description = "Perf tuning agent (A2A server, LangGraph + k6 + statistics). Phase 0 skeleton."
+requires-python = ">=3.13"
+dependencies = ["vigil-service", "vigil-contracts"]
+
+[project.scripts]
+perf-agent = "perf_agent.main:main"
+
+[build-system]
+requires = ["uv_build>=0.13.8,<0.14"]
+build-backend = "uv_build"

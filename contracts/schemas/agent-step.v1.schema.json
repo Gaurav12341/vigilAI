@@ -1,0 +1,28 @@
+{
+  "$schema": "https://json-schema.org/draft/2020-12/schema",
+  "$id": "https://vigil.dev/contracts/agent-step.v1.schema.json",
+  "title": "AgentStep",
+  "description": "One step of an agent's investigation. Topic: vigil.agent-steps.v1. CloudEvents type: dev.vigil.agent-step.v1.",
+  "type": "object",
+  "additionalProperties": false,
+  "required": ["incidentId", "stepId", "agent", "kind", "summary", "traceId"],
+  "properties": {
+    "incidentId": { "type": "string", "minLength": 1 },
+    "stepId": {
+      "type": "string",
+      "minLength": 1,
+      "description": "Unique within the incident; with incidentId forms the idempotency key."
+    },
+    "agent": { "type": "string", "enum": ["orchestrator", "rca-agent", "dlq-agent", "perf-agent"] },
+    "kind": {
+      "type": "string",
+      "enum": ["thought", "tool_call", "tool_result", "llm_call", "proposal"]
+    },
+    "summary": { "type": "string", "maxLength": 4000 },
+    "traceId": {
+      "type": "string",
+      "pattern": "^[0-9a-f]{32}$",
+      "description": "W3C trace id (32 lowercase hex chars)."
+    }
+  }
+}

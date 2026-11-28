@@ -1,0 +1,16 @@
+{
+  "rootCause": "orders container memory limit (256Mi) is below its steady-state working set after the cache flag was enabled",
+  "category": "oom",
+  "confidence": 0.86,
+  "evidence": [
+    {
+      "tool": "k8s.events",
+      "query": "namespace=shopflow reason=OOMKilling",
+      "finding": "OOMKilling events every ~4 minutes"
+    }
+  ],
+  "proposedAction": {
+    "action": "patch_resources",
+    "params": { "namespace": "shopflow", "deployment": "orders", "memoryLimit": "384Mi" }
+  }
+}

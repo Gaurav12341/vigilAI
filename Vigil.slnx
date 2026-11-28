@@ -1,0 +1,18 @@
+<Solution>
+  <Folder Name="/contracts/">
+    <Project Path="contracts/generated/csharp/Vigil.Contracts/Vigil.Contracts.csproj" />
+    <Project Path="contracts/codegen/csharp/Vigil.ContractsGen/Vigil.ContractsGen.csproj" />
+    <Project Path="contracts/tests/csharp/Vigil.Contracts.Tests/Vigil.Contracts.Tests.csproj" />
+  </Folder>
+  <Folder Name="/libs/">
+    <Project Path="libs/dotnet/Vigil.ServiceDefaults/Vigil.ServiceDefaults.csproj" />
+  </Folder>
+  <Folder Name="/services/orchestrator/">
+    <Project Path="services/orchestrator/src/Vigil.Orchestrator/Vigil.Orchestrator.csproj" />
+    <Project Path="services/orchestrator/tests/Vigil.Orchestrator.Tests/Vigil.Orchestrator.Tests.csproj" />
+  </Folder>
+  <Folder Name="/services/dlq-agent/">
+    <Project Path="services/dlq-agent/src/Vigil.DlqAgent/Vigil.DlqAgent.csproj" />
+    <Project Path="services/dlq-agent/tests/Vigil.DlqAgent.Tests/Vigil.DlqAgent.Tests.csproj" />
+  </Folder>
+</Solution>

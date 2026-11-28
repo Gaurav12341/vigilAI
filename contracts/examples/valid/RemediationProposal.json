@@ -1,0 +1,33 @@
+{
+  "proposalId": "prop-0001",
+  "incidentId": "inc-0001",
+  "action": "patch_resources",
+  "params": {
+    "namespace": "shopflow",
+    "deployment": "orders",
+    "container": "orders",
+    "memoryLimit": "384Mi"
+  },
+  "evidence": [
+    {
+      "tool": "k8s.pod_status",
+      "query": "namespace=shopflow deployment=orders",
+      "finding": "3 restarts, last state OOMKilled"
+    },
+    {
+      "tool": "obs.promql",
+      "query": "max_over_time(container_memory_working_set_bytes{container=\"orders\"}[15m])",
+      "finding": "working set reached the 256Mi limit before each restart"
+    }
+  ],
+  "risk": "low",
+  "blastRadius": "deployment shopflow/orders (2 pods, rolling restart)",
+  "rollbackPlan": "Restore memory limit to 256Mi via rollback_deployment",
+  "verification": {
+    "description": "No OOM kills for 5 minutes after rollout",
+    "promql": "sum(increase(kube_pod_container_status_restarts_total{namespace=\"shopflow\",container=\"orders\"}[5m]))",
+    "comparator": "eq",
+    "threshold": 0,
+    "windowSeconds": 300
+  }
+}

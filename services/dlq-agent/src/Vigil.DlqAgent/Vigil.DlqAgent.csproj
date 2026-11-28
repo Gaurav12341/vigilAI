@@ -1,0 +1,7 @@
+<Project Sdk="Microsoft.NET.Sdk.Web">
+  <!-- DLQ triage agent (A2A server). Phase 0 skeleton. -->
+  <ItemGroup>
+    <ProjectReference Include="../../../../libs/dotnet/Vigil.ServiceDefaults/Vigil.ServiceDefaults.csproj" />
+    <ProjectReference Include="../../../../contracts/generated/csharp/Vigil.Contracts/Vigil.Contracts.csproj" />
+  </ItemGroup>
+</Project>

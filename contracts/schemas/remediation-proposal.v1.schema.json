@@ -1,0 +1,34 @@
+{
+  "$schema": "https://json-schema.org/draft/2020-12/schema",
+  "$id": "https://vigil.dev/contracts/remediation-proposal.v1.schema.json",
+  "title": "RemediationProposal",
+  "description": "A proposed remediation awaiting policy/human approval. Topic: vigil.proposals.v1. CloudEvents type: dev.vigil.remediation-proposal.v1.",
+  "type": "object",
+  "additionalProperties": false,
+  "required": [
+    "proposalId",
+    "incidentId",
+    "action",
+    "params",
+    "evidence",
+    "risk",
+    "blastRadius",
+    "rollbackPlan",
+    "verification"
+  ],
+  "properties": {
+    "proposalId": { "type": "string", "minLength": 1 },
+    "incidentId": { "type": "string", "minLength": 1 },
+    "action": { "$ref": "common.schema.json#/$defs/ActionType" },
+    "params": { "type": "object", "additionalProperties": { "type": "string" } },
+    "evidence": { "type": "array", "items": { "$ref": "common.schema.json#/$defs/Evidence" } },
+    "risk": { "$ref": "common.schema.json#/$defs/Risk" },
+    "blastRadius": {
+      "type": "string",
+      "minLength": 1,
+      "description": "What is affected if the action misbehaves, e.g. 'deployment shopflow/orders (3 pods)'."
+    },
+    "rollbackPlan": { "type": "string", "minLength": 1 },
+    "verification": { "$ref": "common.schema.json#/$defs/VerificationCheck" }
+  }
+}

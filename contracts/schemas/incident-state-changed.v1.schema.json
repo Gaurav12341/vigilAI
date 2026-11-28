@@ -1,0 +1,15 @@
+{
+  "$schema": "https://json-schema.org/draft/2020-12/schema",
+  "$id": "https://vigil.dev/contracts/incident-state-changed.v1.schema.json",
+  "title": "IncidentStateChanged",
+  "description": "Incident workflow transition. Topic: vigil.incidents.v1. CloudEvents type: dev.vigil.incident-state-changed.v1.",
+  "type": "object",
+  "additionalProperties": false,
+  "required": ["incidentId", "skill", "state", "at"],
+  "properties": {
+    "incidentId": { "type": "string", "minLength": 1 },
+    "skill": { "$ref": "common.schema.json#/$defs/Skill" },
+    "state": { "$ref": "common.schema.json#/$defs/IncidentState" },
+    "at": { "type": "string", "format": "date-time" }
+  }
+}

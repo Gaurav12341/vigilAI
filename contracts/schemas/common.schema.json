@@ -1,0 +1,163 @@
+{
+  "$schema": "https://json-schema.org/draft/2020-12/schema",
+  "$id": "https://vigil.dev/contracts/common.schema.json",
+  "title": "Common",
+  "description": "Shared definitions referenced by the Vigil event and agent-result contracts.",
+  "$defs": {
+    "Skill": {
+      "title": "Skill",
+      "description": "The skill (agent) that handles an incident.",
+      "type": "string",
+      "enum": ["rca", "dlq", "perf"]
+    },
+    "IncidentState": {
+      "title": "IncidentState",
+      "description": "Durable workflow state (CLAUDE.md §6).",
+      "type": "string",
+      "enum": [
+        "Detected",
+        "Triaging",
+        "Investigating",
+        "Proposed",
+        "AwaitingApproval",
+        "Executing",
+        "Verifying",
+        "Resolved",
+        "Rejected",
+        "Failed",
+        "Escalated"
+      ]
+    },
+    "ActionType": {
+      "title": "ActionType",
+      "description": "Executor allow-list (CLAUDE.md §7.1). Anything else is rejected.",
+      "type": "string",
+      "enum": [
+        "restart_deployment",
+        "scale_deployment",
+        "patch_resources",
+        "rollback_deployment",
+        "replay_dlq",
+        "apply_config",
+        "pause_consumer"
+      ]
+    },
+    "RcaCategory": {
+      "title": "RcaCategory",
+      "description": "Root-cause categories; these are also the RCA eval labels (CLAUDE.md §8.1).",
+      "type": "string",
+      "enum": [
+        "oom",
+        "crashloop_bad_config",
+        "consumer_lag_slow_downstream",
+        "consumer_lag_poison_message",
+        "latency_db_slow_query",
+        "latency_cpu_throttling",
+        "broker_unavailable",
+        "network_partition"
+      ]
+    },
+    "Risk": {
+      "title": "Risk",
+      "type": "string",
+      "enum": ["low", "medium", "high"]
+    },
+    "Evidence": {
+      "title": "Evidence",
+      "description": "One piece of evidence gathered through an MCP tool call.",
+      "type": "object",
+      "additionalProperties": false,
+      "required": ["tool", "query", "finding"],
+      "properties": {
+        "tool": {
+          "type": "string",
+          "minLength": 1,
+          "description": "MCP tool name, e.g. obs.promql."
+        },
+        "query": { "type": "string", "description": "The query or arguments sent to the tool." },
+        "finding": { "type": "string", "minLength": 1, "description": "What the result showed." }
+      }
+    },
+    "ProposedAction": {
+      "title": "ProposedAction",
+      "description": "An allow-listed action with parameters. Parameters are validated per action by the executor.",
+      "type": "object",
+      "additionalProperties": false,
+      "required": ["action", "params"],
+      "properties": {
+        "action": { "$ref": "#/$defs/ActionType" },
+        "params": {
+          "type": "object",
+          "additionalProperties": { "type": "string" },
+          "description": "Action parameters as strings, e.g. {namespace, deployment, replicas}."
+        }
+      }
+    },
+    "VerificationCheck": {
+      "title": "VerificationCheck",
+      "description": "Metric check the executor runs after applying an action to decide success or rollback.",
+      "type": "object",
+      "additionalProperties": false,
+      "required": ["description", "promql", "comparator", "threshold", "windowSeconds"],
+      "properties": {
+        "description": { "type": "string", "minLength": 1 },
+        "promql": { "type": "string", "minLength": 1 },
+        "comparator": { "type": "string", "enum": ["lt", "lte", "gt", "gte", "eq"] },
+        "threshold": { "type": "number" },
+        "windowSeconds": { "type": "integer", "minimum": 1, "maximum": 3600 }
+      }
+    },
+    "VerificationResult": {
+      "title": "VerificationResult",
+      "type": "object",
+      "additionalProperties": false,
+      "required": ["passed", "detail"],
+      "properties": {
+        "passed": { "type": "boolean" },
+        "observed": {
+          "type": "number",
+          "description": "Observed value of the verification query, when one was evaluated."
+        },
+        "detail": { "type": "string" }
+      }
+    },
+    "DlqClassification": {
+      "title": "DlqClassification",
+      "type": "string",
+      "enum": ["schema_drift", "invalid_payload", "downstream_timeout", "code_bug"]
+    },
+    "TransformOp": {
+      "title": "TransformOp",
+      "description": "One step of a declarative JSON transform (no arbitrary code execution, CLAUDE.md §8.2).",
+      "type": "object",
+      "additionalProperties": false,
+      "required": ["op", "path"],
+      "properties": {
+        "op": { "type": "string", "enum": ["rename", "set", "remove", "cast"] },
+        "path": {
+          "type": "string",
+          "minLength": 1,
+          "description": "JSON Pointer to the target field."
+        },
+        "to": {
+          "type": "string",
+          "description": "rename: new JSON Pointer. cast: target type (string|number|integer|boolean)."
+        },
+        "value": { "type": "string", "description": "set: JSON-encoded value to write." }
+      }
+    },
+    "TuningKnob": {
+      "title": "TuningKnob",
+      "description": "Allow-listed perf-tuning knobs (CLAUDE.md §8.3).",
+      "type": "string",
+      "enum": [
+        "db_pool_size",
+        "http_handler_lifetime_seconds",
+        "cache_ttl_seconds",
+        "batch_size",
+        "replicas",
+        "cpu_limit_millicores"
+      ]
+    }
+  }
+}
