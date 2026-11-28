@@ -27,3 +27,15 @@ jobs:
       - run: uv run --frozen ruff format --check .
       - run: uv run --frozen mypy libs/python services/rca-agent/src services/perf-agent/src evals/src contracts/generated/python
       - run: uv run --frozen pytest
+
+  rca-agent-image:
+    runs-on: ubuntu-24.04
+    timeout-minutes: 15
+    steps:
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
+      - run: docker build -f services/rca-agent/Dockerfile -t vigil/rca-agent:ci .
+      - name: Smoke test (health + agent card)
+        run: |
+          docker run -d --name rca -p 8001:8001 -e LITELLM_MASTER_KEY=x vigil/rca-agent:ci
+          for i in $(seq 1 30); do curl -fsS localhost:8001/health/ready && break; sleep 1; done
+          curl -fsS localhost:8001/.well-known/agent-card.json | grep -q '"name":"rca-agent"'

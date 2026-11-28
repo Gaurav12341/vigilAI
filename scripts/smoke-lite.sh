@@ -20,7 +20,8 @@ check "postgres vigil db"   "${COMPOSE[@]}" exec -T postgres psql -U "$POSTGRES_
 check "postgres litellm db" "${COMPOSE[@]}" exec -T postgres psql -U "$POSTGRES_USER" -d litellm -c 'select 1'
 check "apicurio ready"      curl -fsS http://localhost:8081/apis/registry/v3/system/info
 count="$(curl -fsS 'http://localhost:8081/apis/registry/v3/groups/vigil/artifacts?limit=100' | python3 -c 'import sys,json;print(json.load(sys.stdin)["count"])')"
-check "apicurio has $count/10 schemas" test "$count" -eq 10
+expected=$(ls contracts/schemas/*.schema.json | wc -l)
+check "apicurio has $count/$expected schemas" test "$count" -eq "$expected"
 check "litellm liveliness"  curl -fsS http://localhost:4000/health/liveliness
 check "litellm models"      curl -fsS -H "Authorization: Bearer $LITELLM_MASTER_KEY" http://localhost:4000/v1/models
 check "grafana"             curl -fsS http://localhost:3000/api/health
@@ -45,5 +46,8 @@ check "loki ingests logs"   loki_probe
 disk_pct="$(df --output=pcent /var/lib/docker 2>/dev/null | tail -1 | tr -dc '0-9')"
 check "docker disk ${disk_pct:-?}% used (<90%)" test "${disk_pct:-0}" -lt 90
 check "mcp-tools ready"     curl -fsS http://localhost:8003/health/ready
+check "rca-agent ready"     curl -fsS http://localhost:8001/health/ready
+check "rca-agent agent card" curl -fsS http://localhost:8001/.well-known/agent-card.json
+check "orchestrator ready"  curl -fsS http://localhost:8080/health/ready
 
 exit $fail

@@ -1,9 +1,16 @@
 [project]
 name = "rca-agent"
 version = "0.1.0"
-description = "Incident RCA agent (A2A server, LangGraph over MCP tools). Phase 0 skeleton."
+description = "Incident RCA agent: A2A server, LangGraph hypothesis loop over MCP tools."
 requires-python = ">=3.13"
-dependencies = ["vigil-service", "vigil-contracts"]
+dependencies = [
+  "vigil-service",
+  "vigil-contracts",
+  "a2a-sdk[http-server]==1.3.0",
+  "mcp==2.3.0",
+  "langgraph==1.2.21",
+  "opentelemetry-instrumentation-httpx==0.66b2",
+]
 
 [project.scripts]
 rca-agent = "rca_agent.main:main"

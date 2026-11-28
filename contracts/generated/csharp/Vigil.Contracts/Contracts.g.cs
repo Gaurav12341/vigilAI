@@ -188,6 +188,37 @@ namespace Vigil.Contracts
     }
 
     /// <summary>
+    /// The alert as Alertmanager reported it.
+    /// </summary>
+    [System.CodeDom.Compiler.GeneratedCode("NJsonSchema", "11.6.2.0 (Newtonsoft.Json v13.0.0.0)")]
+    public partial class AlertContext
+    {
+
+        /// <summary>
+        /// Alert name, e.g. ShopflowMemoryHigh.
+        /// </summary>
+        [System.Text.Json.Serialization.JsonPropertyName("name")]
+        [System.ComponentModel.DataAnnotations.Required]
+        public string Name { get; set; } = default!;
+
+        [System.Text.Json.Serialization.JsonPropertyName("labels")]
+        [System.ComponentModel.DataAnnotations.Required]
+        public System.Collections.Generic.Dictionary<string, string> Labels { get; set; } = new System.Collections.Generic.Dictionary<string, string>();
+
+        /// <summary>
+        /// Alert summary/description. Symptom only, never a cause.
+        /// </summary>
+        [System.Text.Json.Serialization.JsonPropertyName("annotations")]
+        [System.ComponentModel.DataAnnotations.Required]
+        public System.Collections.Generic.Dictionary<string, string> Annotations { get; set; } = new System.Collections.Generic.Dictionary<string, string>();
+
+        [System.Text.Json.Serialization.JsonPropertyName("firstSeen")]
+        [System.ComponentModel.DataAnnotations.Required(AllowEmptyStrings = true)]
+        public System.DateTimeOffset FirstSeen { get; set; } = default!;
+
+    }
+
+    /// <summary>
     /// Human or policy decision on a proposal. Topic: vigil.decisions.v1. CloudEvents type: dev.vigil.approval-decision.v1.
     /// </summary>
     [System.CodeDom.Compiler.GeneratedCode("NJsonSchema", "11.6.2.0 (Newtonsoft.Json v13.0.0.0)")]
@@ -520,6 +551,76 @@ namespace Vigil.Contracts
         [System.Text.Json.Serialization.JsonPropertyName("at")]
         [System.ComponentModel.DataAnnotations.Required(AllowEmptyStrings = true)]
         public System.DateTimeOffset At { get; set; } = default!;
+
+    }
+
+    /// <summary>
+    /// Per-investigation limits; the agent stops and concludes when one is reached.
+    /// </summary>
+    [System.CodeDom.Compiler.GeneratedCode("NJsonSchema", "11.6.2.0 (Newtonsoft.Json v13.0.0.0)")]
+    public partial class InvestigationBudget
+    {
+
+        [System.Text.Json.Serialization.JsonPropertyName("maxToolCalls")]
+        [System.ComponentModel.DataAnnotations.Range(1, 50)]
+        public int MaxToolCalls { get; set; } = default!;
+
+        [System.Text.Json.Serialization.JsonPropertyName("maxLlmTokens")]
+        [System.ComponentModel.DataAnnotations.Range(1000, 1000000)]
+        public int MaxLlmTokens { get; set; } = default!;
+
+        [System.Text.Json.Serialization.JsonPropertyName("deadlineSeconds")]
+        [System.ComponentModel.DataAnnotations.Range(10, 3600)]
+        public int DeadlineSeconds { get; set; } = default!;
+
+    }
+
+    /// <summary>
+    /// orchestrator -&gt; rca-agent task input, sent over A2A as a data part (not a Kafka topic). The agent replies with AgentStep artifacts and one Diagnosis artifact.
+    /// </summary>
+    [System.CodeDom.Compiler.GeneratedCode("NJsonSchema", "11.6.2.0 (Newtonsoft.Json v13.0.0.0)")]
+    public partial class InvestigationRequest
+    {
+
+        [System.Text.Json.Serialization.JsonPropertyName("incidentId")]
+        [System.ComponentModel.DataAnnotations.Required]
+        public string IncidentId { get; set; } = default!;
+
+        /// <summary>
+        /// Orchestrator workflow step that owns this task; incidentId:stepId is the A2A contextId and idempotency key.
+        /// </summary>
+        [System.Text.Json.Serialization.JsonPropertyName("stepId")]
+        [System.ComponentModel.DataAnnotations.Required]
+        public string StepId { get; set; } = default!;
+
+        [System.Text.Json.Serialization.JsonPropertyName("alert")]
+        [System.ComponentModel.DataAnnotations.Required]
+        public AlertContext Alert { get; set; } = new AlertContext();
+
+        [System.Text.Json.Serialization.JsonPropertyName("budget")]
+        [System.ComponentModel.DataAnnotations.Required]
+        public InvestigationBudget Budget { get; set; } = new InvestigationBudget();
+
+        /// <summary>
+        /// lite = Docker Compose (no Kubernetes API), full = kind cluster.
+        /// </summary>
+        [System.Text.Json.Serialization.JsonPropertyName("environment")]
+        [System.Text.Json.Serialization.JsonConverter(typeof(System.Text.Json.Serialization.JsonStringEnumConverter<InvestigationRequestEnvironment>))]
+        public InvestigationRequestEnvironment? Environment { get; set; } = default!;
+
+    }
+
+    [System.CodeDom.Compiler.GeneratedCode("NJsonSchema", "11.6.2.0 (Newtonsoft.Json v13.0.0.0)")]
+    public enum InvestigationRequestEnvironment
+    {
+
+        [System.Text.Json.Serialization.JsonStringEnumMemberName("lite")]
+        Lite = 0,
+
+
+        [System.Text.Json.Serialization.JsonStringEnumMemberName("full")]
+        Full = 1,
+
 
     }
 

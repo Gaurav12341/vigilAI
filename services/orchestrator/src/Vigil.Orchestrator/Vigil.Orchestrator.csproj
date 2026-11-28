@@ -1,7 +1,24 @@
 <Project Sdk="Microsoft.NET.Sdk.Web">
-  <!-- Ingest, durable workflow, policy and the deterministic executor (the only cluster writer). Phase 0 skeleton. -->
+  <!-- Ingest, durable workflow, policy and the deterministic executor (the only cluster writer). -->
   <ItemGroup>
     <ProjectReference Include="../../../../libs/dotnet/Vigil.ServiceDefaults/Vigil.ServiceDefaults.csproj" />
     <ProjectReference Include="../../../../contracts/generated/csharp/Vigil.Contracts/Vigil.Contracts.csproj" />
+  </ItemGroup>
+  <ItemGroup>
+    <PackageReference Include="Microsoft.Agents.AI.Workflows" />
+    <PackageReference Include="A2A" />
+    <PackageReference Include="Polly.Core" />
+    <PackageReference Include="Npgsql" />
+    <PackageReference Include="Npgsql.OpenTelemetry" />
+    <PackageReference Include="Confluent.Kafka" />
+    <PackageReference Include="NJsonSchema" />
+  </ItemGroup>
+  <ItemGroup>
+    <EmbeddedResource Include="Persistence/Migrations/*.sql" />
+    <!-- Contract bundle for boundary validation (CLAUDE.md §5). -->
+    <Content Include="../../../../contracts/generated/vigil.bundle.json" Link="contracts/vigil.bundle.json" CopyToOutputDirectory="PreserveNewest" CopyToPublishDirectory="PreserveNewest" />
+  </ItemGroup>
+  <ItemGroup>
+    <InternalsVisibleTo Include="Vigil.Orchestrator.Tests" />
   </ItemGroup>
 </Project>

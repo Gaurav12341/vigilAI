@@ -44,6 +44,17 @@ export const AgentStepSchema = z.strictObject({
 });
 export type AgentStep = z.infer<typeof AgentStepSchema>;
 
+/** The alert as Alertmanager reported it. */
+export const AlertContextSchema = z.strictObject({
+  /** Alert name, e.g. ShopflowMemoryHigh. */
+  name: z.string().min(1),
+  labels: z.record(z.string(), z.string()),
+  /** Alert summary/description. Symptom only, never a cause. */
+  annotations: z.record(z.string(), z.string()),
+  firstSeen: z.iso.datetime({ offset: true }),
+});
+export type AlertContext = z.infer<typeof AlertContextSchema>;
+
 export const ApprovalDecisionDecisionSchema = z.enum(["approved", "rejected"]);
 export type ApprovalDecisionDecision = z.infer<typeof ApprovalDecisionDecisionSchema>;
 
@@ -167,6 +178,29 @@ export const IncidentStateChangedSchema = z.strictObject({
 });
 export type IncidentStateChanged = z.infer<typeof IncidentStateChangedSchema>;
 
+/** Per-investigation limits; the agent stops and concludes when one is reached. */
+export const InvestigationBudgetSchema = z.strictObject({
+  maxToolCalls: z.int().min(1).max(50),
+  maxLlmTokens: z.int().min(1000).max(1000000),
+  deadlineSeconds: z.int().min(10).max(3600),
+});
+export type InvestigationBudget = z.infer<typeof InvestigationBudgetSchema>;
+
+export const InvestigationRequestEnvironmentSchema = z.enum(["lite", "full"]);
+export type InvestigationRequestEnvironment = z.infer<typeof InvestigationRequestEnvironmentSchema>;
+
+/** orchestrator -> rca-agent task input, sent over A2A as a data part (not a Kafka topic). The agent replies with AgentStep artifacts and one Diagnosis artifact. */
+export const InvestigationRequestSchema = z.strictObject({
+  incidentId: z.string().min(1),
+  /** Orchestrator workflow step that owns this task; incidentId:stepId is the A2A contextId and idempotency key. */
+  stepId: z.string().min(1),
+  alert: AlertContextSchema,
+  budget: InvestigationBudgetSchema,
+  /** lite = Docker Compose (no Kubernetes API), full = kind cluster. */
+  environment: InvestigationRequestEnvironmentSchema.optional(),
+});
+export type InvestigationRequest = z.infer<typeof InvestigationRequestSchema>;
+
 export const RiskSchema = z.enum(["low", "medium", "high"]);
 export type Risk = z.infer<typeof RiskSchema>;
 
@@ -223,6 +257,7 @@ export const contractSchemas = {
   AgentStepAgent: AgentStepAgentSchema,
   AgentStepKind: AgentStepKindSchema,
   AgentStep: AgentStepSchema,
+  AlertContext: AlertContextSchema,
   ApprovalDecisionDecision: ApprovalDecisionDecisionSchema,
   ApprovalDecision: ApprovalDecisionSchema,
   TuningKnob: TuningKnobSchema,
@@ -240,6 +275,9 @@ export const contractSchemas = {
   IncidentState: IncidentStateSchema,
   Skill: SkillSchema,
   IncidentStateChanged: IncidentStateChangedSchema,
+  InvestigationBudget: InvestigationBudgetSchema,
+  InvestigationRequestEnvironment: InvestigationRequestEnvironmentSchema,
+  InvestigationRequest: InvestigationRequestSchema,
   Risk: RiskSchema,
   VerificationCheckComparator: VerificationCheckComparatorSchema,
   VerificationCheck: VerificationCheckSchema,

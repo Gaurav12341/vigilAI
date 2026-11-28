@@ -1,33 +1,50 @@
 # LiteLLM proxy config (CLAUDE.md §2.6). Agents call the proxy with model "vigil-default"
-# and LiteLLM fails over across free-tier providers. Model IDs verified 2026-11-28 against
-# the Groq, Gemini and OpenRouter model listings; re-verify before changing.
+# and LiteLLM fails over across free-tier providers. Model ids verified 2026-11-28 against the
+# Groq /models API and the OpenRouter model list with the project's keys; re-verify before changing.
+#
+# Free-tier limits seen on this account (2026-11-28): Groq 1,000 req/day and 8,000 tokens/min per
+# model (x-ratelimit-* headers); OpenRouter :free models 20 req/min and 50 req/day (until $10 of
+# credits are bought). rpm/tpm below keep the proxy under them; Phases.md has the details.
 model_list:
   - model_name: vigil-default
     litellm_params:
       model: groq/openai/gpt-oss-120b
       api_key: os.environ/GROQ_API_KEY
       rpm: 30
-  - model_name: vigil-fallback-gemini
+      tpm: 8000
+  - model_name: vigil-fallback-groq-qwen
     litellm_params:
-      model: gemini/gemini-3.6-flash
-      api_key: os.environ/GEMINI_API_KEY
-      rpm: 10
+      model: groq/qwen/qwen3.8-27b
+      api_key: os.environ/GROQ_API_KEY
+      rpm: 30
+      tpm: 8000
   - model_name: vigil-fallback-openrouter
     litellm_params:
       model: openrouter/google/gemma-4-31b-it:free
       api_key: os.environ/OPENROUTER_API_KEY
       rpm: 20
-  - model_name: vigil-fallback-groq-llama
+  - model_name: vigil-fallback-openrouter-nemotron
     litellm_params:
-      model: groq/llama-3.3-70b-versatile
-      api_key: os.environ/GROQ_API_KEY
-      rpm: 30
+      model: openrouter/nvidia/nemotron-3.5-super-vl:free
+      api_key: os.environ/OPENROUTER_API_KEY
+      rpm: 20
+  - model_name: vigil-fallback-gemini
+    litellm_params:
+      model: gemini/gemini-3.6-flash
+      api_key: os.environ/GEMINI_API_KEY
+      rpm: 10
 
 router_settings:
   num_retries: 2
-  timeout: 60
+  timeout: 90
   fallbacks:
-    - vigil-default: [vigil-fallback-gemini, vigil-fallback-openrouter, vigil-fallback-groq-llama]
+    - vigil-default:
+        [
+          vigil-fallback-groq-qwen,
+          vigil-fallback-openrouter,
+          vigil-fallback-openrouter-nemotron,
+          vigil-fallback-gemini,
+        ]
 
 litellm_settings:
   drop_params: true

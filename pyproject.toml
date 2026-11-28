@@ -6,6 +6,22 @@ requires-python = ">=3.13,<3.14"
 
 [tool.uv]
 package = false
+# Supply-chain rule (Phases.md): resolve only releases published >= 2 weeks before the last
+# dependency change. Packages listed below were locked in Phase 0 before the cutoff applied to
+# transitive dependencies; they keep their locked versions.
+exclude-newer = "2026-11-14T00:00:00Z"
+
+[tool.uv.exclude-newer-package]
+annotated-doc = "2026-11-28T00:00:00Z"
+argcomplete = "2026-11-28T00:00:00Z"
+certifi = "2026-11-28T00:00:00Z"
+charset-normalizer = "2026-11-28T00:00:00Z"
+fastapi = "2026-11-28T00:00:00Z"
+librt = "2026-11-28T00:00:00Z"
+packaging = "2026-11-28T00:00:00Z"
+platformdirs = "2026-11-28T00:00:00Z"
+pyyaml = "2026-11-28T00:00:00Z"
+typeguard = "2026-11-28T00:00:00Z"
 
 [tool.uv.workspace]
 members = [
@@ -46,6 +62,8 @@ known-first-party = ["vigil_contracts", "vigil_service", "vigil_eval", "rca_agen
 
 [tool.ruff.lint.per-file-ignores]
 "**/tests/**" = ["S101"]
+# Prompt text is prose; wrapping it mid-sentence would hurt readability.
+"services/rca-agent/src/rca_agent/prompts.py" = ["E501"]
 
 [tool.mypy]
 strict = true

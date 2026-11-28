@@ -51,6 +51,26 @@ class AgentStepKind(StrEnum):
     proposal = "proposal"
 
 
+class AlertContext(BaseModel):
+    """
+    The alert as Alertmanager reported it.
+    """
+
+    model_config = ConfigDict(
+        extra="forbid",
+    )
+    name: Annotated[str, Field(min_length=1)]
+    """
+    Alert name, e.g. ShopflowMemoryHigh.
+    """
+    labels: dict[str, str]
+    annotations: dict[str, str]
+    """
+    Alert summary/description. Symptom only, never a cause.
+    """
+    firstSeen: AwareDatetime
+
+
 class ApprovalDecisionDecision(StrEnum):
     approved = "approved"
     rejected = "rejected"
@@ -122,6 +142,24 @@ class IncidentState(StrEnum):
     Rejected = "Rejected"
     Failed = "Failed"
     Escalated = "Escalated"
+
+
+class InvestigationBudget(BaseModel):
+    """
+    Per-investigation limits; the agent stops and concludes when one is reached.
+    """
+
+    model_config = ConfigDict(
+        extra="forbid",
+    )
+    maxToolCalls: Annotated[int, Field(ge=1, le=50)]
+    maxLlmTokens: Annotated[int, Field(ge=1000, le=1000000)]
+    deadlineSeconds: Annotated[int, Field(ge=10, le=3600)]
+
+
+class InvestigationRequestEnvironment(StrEnum):
+    lite = "lite"
+    full = "full"
 
 
 class ProposedAction(BaseModel):
@@ -312,6 +350,27 @@ class IncidentStateChanged(BaseModel):
     skill: Skill
     state: IncidentState
     at: AwareDatetime
+
+
+class InvestigationRequest(BaseModel):
+    """
+    orchestrator -> rca-agent task input, sent over A2A as a data part (not a Kafka topic). The agent replies with AgentStep artifacts and one Diagnosis artifact.
+    """
+
+    model_config = ConfigDict(
+        extra="forbid",
+    )
+    incidentId: Annotated[str, Field(min_length=1)]
+    stepId: Annotated[str, Field(min_length=1)]
+    """
+    Orchestrator workflow step that owns this task; incidentId:stepId is the A2A contextId and idempotency key.
+    """
+    alert: AlertContext
+    budget: InvestigationBudget
+    environment: InvestigationRequestEnvironment | None = None
+    """
+    lite = Docker Compose (no Kubernetes API), full = kind cluster.
+    """
 
 
 class Signal(BaseModel):

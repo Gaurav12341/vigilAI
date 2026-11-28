@@ -1,5 +1,6 @@
 # Vigil `lite` profile: infrastructure (Kafka, Postgres, Apicurio, LiteLLM, Grafana LGTM,
-# Alertmanager) + the shopflow demo app + platform services as they are built (mcp-tools).
+# Alertmanager) + the shopflow demo app + platform services as they are built
+# (mcp-tools, orchestrator, rca-agent).
 # Memory limits cap the stack at ~5.3 GB; actual use is ~2 GB (see `make mem`).
 name: vigil
 
@@ -109,6 +110,8 @@ services:
       timeout: 5s
       retries: 30
       start_period: 30s
+    # Agents depend on it; come back if the host's low-memory handling terminates it.
+    restart: unless-stopped
     mem_limit: 1g
 
   lgtm:
@@ -214,6 +217,63 @@ services:
     restart: unless-stopped
     # Node heap + a k6 run (≤ 50 VUs) fit comfortably.
     mem_limit: 512m
+
+  # ---- platform service 1: ingest, durable incident workflow (Agent Framework), A2A client
+  orchestrator:
+    build:
+      context: ../..
+      dockerfile: services/orchestrator/Dockerfile
+    image: vigil/orchestrator:dev
+    ports:
+      - "8080:8080"
+    environment:
+      ConnectionStrings__Vigil: Host=postgres;Database=${POSTGRES_DB};Username=${POSTGRES_USER};Password=${POSTGRES_PASSWORD};GSS Encryption Mode=Disable
+      Orchestrator__KafkaBootstrap: kafka:19092
+      Orchestrator__RcaAgentUrl: http://rca-agent:8001/a2a
+      Orchestrator__Environment: lite
+      DEPLOYMENT_ENVIRONMENT: lite
+      OTEL_EXPORTER_OTLP_ENDPOINT: http://lgtm:4318
+      OTEL_EXPORTER_OTLP_PROTOCOL: http/protobuf
+      OTEL_METRIC_EXPORT_INTERVAL: "10000"
+    depends_on:
+      postgres:
+        condition: service_healthy
+      kafka-init:
+        condition: service_completed_successfully
+      lgtm:
+        condition: service_healthy
+    restart: unless-stopped
+    mem_limit: 384m
+
+  # ---- platform service 2: incident RCA agent (A2A server, LangGraph over mcp-tools)
+  rca-agent:
+    build:
+      context: ../..
+      dockerfile: services/rca-agent/Dockerfile
+    image: vigil/rca-agent:dev
+    ports:
+      - "8001:8001"
+    environment:
+      PORT: "8001"
+      PUBLIC_URL: http://rca-agent:8001
+      MCP_URL: http://mcp-tools:8003/mcp
+      LLM_BASE_URL: http://litellm:4000
+      LLM_API_KEY: ${LITELLM_MASTER_KEY:?set in .env}
+      LLM_MODEL: vigil-default
+      # The A2A SDK traces its internal event-queue calls (~200 spans per task); the HTTP
+      # server span, agent, LLM and tool spans are what the trace needs.
+      OTEL_INSTRUMENTATION_A2A_SDK_ENABLED: "false"
+      DEPLOYMENT_ENVIRONMENT: lite
+      OTEL_EXPORTER_OTLP_ENDPOINT: http://lgtm:4318
+      OTEL_EXPORTER_OTLP_PROTOCOL: http/protobuf
+      OTEL_METRIC_EXPORT_INTERVAL: "10000"
+    depends_on:
+      mcp-tools:
+        condition: service_healthy
+      litellm:
+        condition: service_healthy
+    restart: unless-stopped
+    mem_limit: 384m
 
 volumes:
   kafka-data:

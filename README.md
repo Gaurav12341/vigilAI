@@ -4,9 +4,12 @@
 investigates them with real tools, proposes a fix, waits for approval, applies it safely, and
 verifies the result. Every step is traced and measured.
 
-> **Status: Phase 2 of 10 complete.** Contracts, codegen, the local stack, CI, the `shopflow`
-> demo app (seedable bugs, OpenTelemetry, symptom-based alerting) and `mcp-tools`, the read-only
-> MCP server with 18 tools agents will use, are in place. No agent reasoning exists yet.
+> **Status: Phase 3 of 10 complete.** Contracts, codegen, the local stack, CI, the `shopflow` demo
+> app, `mcp-tools` (18 read-only MCP tools), the `orchestrator` (alert ingest, durable incident
+> workflow) and `rca-agent` (LangGraph over MCP, served over A2A) are in place. In the Phase 3
+> acceptance run an injected memory leak was diagnosed as `oom` (confidence 0.92) while the
+> orchestrator was killed mid-investigation and resumed without duplicate steps
+> ([raw result](docs/acceptance/phase3-20261128T160752Z.json)). No fixes are applied yet (Phase 4).
 > Progress and next steps: [Phases.md](Phases.md).
 
 ```mermaid
@@ -50,9 +53,11 @@ make up         # Kafka, Postgres, Apicurio, LiteLLM, Grafana LGTM, Alertmanager
 make smoke      # verifies every component (including that Loki really ingests logs)
 make demo-phase1  # inject a bug -> watch the alert fire -> find the slow trace in Tempo
 make demo-phase2  # an MCP client calls all 18 mcp-tools tools against the live stack
+make demo-phase3  # memory leak -> alert -> rca-agent Diagnosis; orchestrator killed mid-run resumes (needs an LLM key)
+make incidents    # list incidents from the orchestrator API
 ```
 
-Grafana :3000 · Prometheus :9090 · Tempo :3200 · Alertmanager :9093 · LiteLLM :4000 · Apicurio :8081 · shopflow :8090 · mcp-tools :8003/mcp
+Grafana :3000 · Prometheus :9090 · Tempo :3200 · Alertmanager :9093 · LiteLLM :4000 · Apicurio :8081 · shopflow :8090 · mcp-tools :8003/mcp · rca-agent :8001 · orchestrator :8080
 
 ### The demo target: shopflow
 
@@ -71,6 +76,28 @@ by test. Logs, payloads and span attributes come back labelled as untrusted data
 prompt injections are flagged. Results are size-capped and time-windowed. Each tool call is a
 span that joins the caller's trace.
 
+### The durable core: orchestrator
+
+`services/orchestrator` (.NET 10) turns Alertmanager webhooks into fingerprinted, deduplicated
+`Signal`s and runs each incident as a **Microsoft Agent Framework workflow** (triage → investigate
+→ propose) whose checkpoints live in Postgres. Every state change and agent step is written to
+Postgres together with its CloudEvent in a transactional outbox, before the next step runs, then
+published to Kafka. Kill the process mid-investigation and the restarted orchestrator resumes from
+the last checkpoint. It re-attaches to the same A2A task (by task id, or by `contextId` if it died
+right after sending) and records no step twice. Budgets (steps, tokens, wall time) end in
+`Escalated`, never in a loop. Inbound and outbound messages are validated against the JSON Schema
+contracts.
+
+### The investigator: rca-agent
+
+`services/rca-agent` (Python) is an **A2A v1 server**. A LangGraph loop forms hypotheses over the
+eight RCA categories, picks the read-only MCP call that best separates them, updates, and stops
+when confident or out of budget. It returns a `Diagnosis` validated against the generated contract
+model, and its evidence may only cite tools it actually called. Tool output that mcp-tools marks as
+untrusted is passed to the LLM as quoted data with its boundary, never as instructions. LLM calls
+go through LiteLLM with OpenTelemetry GenAI spans, and the trace continues into mcp-tools, so one
+Tempo trace crosses .NET → Python → Node.
+
 ## Development
 
 ```bash
@@ -81,8 +108,8 @@ make help       # all targets
 
 | Area | Stack |
 |---|---|
-| .NET | .NET 10, ASP.NET Core minimal APIs, xUnit v3 |
-| Python | Python 3.13, uv, FastAPI, Pydantic v2, ruff, mypy (strict) |
+| .NET | .NET 10, ASP.NET Core minimal APIs, Microsoft Agent Framework workflows, A2A .NET (preview, wrapped), Npgsql, Confluent.Kafka, Polly, xUnit v3 + Testcontainers |
+| Python | Python 3.13, uv, FastAPI, A2A Python SDK, MCP Python SDK, LangGraph, Pydantic v2, ruff, mypy (strict) |
 | Node | Node 24, TypeScript 6 (strict), Next.js 16, Tailwind 4, zod 4, Vitest |
 | Infra | Kafka 4.4 (KRaft), Postgres 18, Apicurio Registry 3.3, LiteLLM, Grafana LGTM (Prometheus 3, Loki, Tempo), Alertmanager, k6 |
 

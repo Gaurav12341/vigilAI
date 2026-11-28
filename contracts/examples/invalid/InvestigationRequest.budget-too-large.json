@@ -1,0 +1,11 @@
+{
+  "incidentId": "inc-3f9a1c2b7d",
+  "stepId": "investigate",
+  "alert": {
+    "name": "ShopflowMemoryHigh",
+    "labels": {},
+    "annotations": {},
+    "firstSeen": "2026-11-28T10:15:30Z"
+  },
+  "budget": { "maxToolCalls": 500, "maxLlmTokens": 120000, "deadlineSeconds": 300 }
+}

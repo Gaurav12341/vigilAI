@@ -86,8 +86,8 @@ up: ## Start the lite stack and register schemas
 	$(COMPOSE) up -d --wait kafka postgres apicurio litellm lgtm alertmanager
 	$(COMPOSE) up kafka-init --exit-code-from kafka-init
 	scripts/register-schemas.sh
-	$(COMPOSE) up -d --build --wait shopflow mcp-tools
-	@echo "Grafana :3000 · Prometheus :9090 · Tempo :3200 · Loki :3100 · Alertmanager :9093 · LiteLLM :4000 · Apicurio :8081 · shopflow :8090 · mcp-tools :8003/mcp · Kafka :9092 · Postgres :5432"
+	$(COMPOSE) up -d --build --wait shopflow mcp-tools rca-agent orchestrator
+	@echo "Grafana :3000 · Prometheus :9090 · Tempo :3200 · Loki :3100 · Alertmanager :9093 · LiteLLM :4000 · Apicurio :8081 · shopflow :8090 · mcp-tools :8003/mcp · rca-agent :8001 · orchestrator :8080 · Kafka :9092 · Postgres :5432"
 
 .PHONY: down
 down: ## Stop the lite stack (keeps volumes)
@@ -143,6 +143,14 @@ demo-phase1: ## Phase 1 acceptance: fault -> alert -> slow trace in Tempo (FAULT
 .PHONY: demo-phase2
 demo-phase2: ## Phase 2 acceptance: an MCP client calls all mcp-tools tools on the live stack (~1.5 min)
 	node scripts/demo-phase2.mjs $(or $(MCP_URL),http://localhost:8003/mcp)
+
+.PHONY: demo-phase3
+demo-phase3: ## Phase 3 acceptance: OOM -> alert -> Diagnosis; orchestrator kill mid-run resumes; one trace .NET -> Python -> Node (~8 min, needs an LLM key)
+	scripts/demo-phase3.sh
+
+.PHONY: incidents
+incidents: ## List incidents (orchestrator API)
+	@curl -fsS http://localhost:8080/incidents | python3 -m json.tool
 
 .PHONY: mcp-logs
 mcp-logs: ## Follow mcp-tools logs

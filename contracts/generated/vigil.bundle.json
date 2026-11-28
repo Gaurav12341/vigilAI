@@ -116,6 +116,42 @@
         "proposal"
       ]
     },
+    "AlertContext": {
+      "title": "AlertContext",
+      "type": "object",
+      "additionalProperties": false,
+      "required": [
+        "name",
+        "labels",
+        "annotations",
+        "firstSeen"
+      ],
+      "properties": {
+        "name": {
+          "type": "string",
+          "minLength": 1,
+          "description": "Alert name, e.g. ShopflowMemoryHigh."
+        },
+        "labels": {
+          "type": "object",
+          "additionalProperties": {
+            "type": "string"
+          }
+        },
+        "annotations": {
+          "type": "object",
+          "additionalProperties": {
+            "type": "string"
+          },
+          "description": "Alert summary/description. Symptom only, never a cause."
+        },
+        "firstSeen": {
+          "type": "string",
+          "format": "date-time"
+        }
+      },
+      "description": "The alert as Alertmanager reported it."
+    },
     "ApprovalDecision": {
       "title": "ApprovalDecision",
       "description": "Human or policy decision on a proposal. Topic: vigil.decisions.v1. CloudEvents type: dev.vigil.approval-decision.v1.",
@@ -396,6 +432,75 @@
           "format": "date-time"
         }
       }
+    },
+    "InvestigationBudget": {
+      "title": "InvestigationBudget",
+      "type": "object",
+      "additionalProperties": false,
+      "required": [
+        "maxToolCalls",
+        "maxLlmTokens",
+        "deadlineSeconds"
+      ],
+      "properties": {
+        "maxToolCalls": {
+          "type": "integer",
+          "minimum": 1,
+          "maximum": 50
+        },
+        "maxLlmTokens": {
+          "type": "integer",
+          "minimum": 1000,
+          "maximum": 1000000
+        },
+        "deadlineSeconds": {
+          "type": "integer",
+          "minimum": 10,
+          "maximum": 3600
+        }
+      },
+      "description": "Per-investigation limits; the agent stops and concludes when one is reached."
+    },
+    "InvestigationRequest": {
+      "title": "InvestigationRequest",
+      "description": "orchestrator -> rca-agent task input, sent over A2A as a data part (not a Kafka topic). The agent replies with AgentStep artifacts and one Diagnosis artifact.",
+      "type": "object",
+      "additionalProperties": false,
+      "required": [
+        "incidentId",
+        "stepId",
+        "alert",
+        "budget"
+      ],
+      "properties": {
+        "incidentId": {
+          "type": "string",
+          "minLength": 1
+        },
+        "stepId": {
+          "type": "string",
+          "minLength": 1,
+          "description": "Orchestrator workflow step that owns this task; incidentId:stepId is the A2A contextId and idempotency key."
+        },
+        "alert": {
+          "$ref": "#/definitions/AlertContext"
+        },
+        "budget": {
+          "$ref": "#/definitions/InvestigationBudget"
+        },
+        "environment": {
+          "$ref": "#/definitions/InvestigationRequestEnvironment",
+          "description": "lite = Docker Compose (no Kubernetes API), full = kind cluster."
+        }
+      }
+    },
+    "InvestigationRequestEnvironment": {
+      "title": "InvestigationRequestEnvironment",
+      "type": "string",
+      "enum": [
+        "lite",
+        "full"
+      ]
     },
     "ProposedAction": {
       "title": "ProposedAction",

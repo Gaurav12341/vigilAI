@@ -1,0 +1,17 @@
+{
+  "incidentId": "inc-3f9a1c2b7d",
+  "stepId": "investigate",
+  "alert": {
+    "name": "ShopflowMemoryHigh",
+    "labels": {
+      "alertname": "ShopflowMemoryHigh",
+      "namespace": "shopflow",
+      "service": "shopflow",
+      "severity": "warning"
+    },
+    "annotations": { "summary": "shopflow working set above 250MiB" },
+    "firstSeen": "2026-11-28T10:15:30Z"
+  },
+  "budget": { "maxToolCalls": 10, "maxLlmTokens": 120000, "deadlineSeconds": 300 },
+  "environment": "lite"
+}
