@@ -26,5 +26,11 @@
     "typescript": "6.0.3",
     "typescript-eslint": "8.72.2",
     "vitest": "5.1.0"
+  },
+  "allowScripts": {
+    "@confluentinc/kafka-javascript@1.11.0": true,
+    "cpu-features": false,
+    "protobufjs": false,
+    "ssh2": false
   }
 }

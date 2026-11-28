@@ -7,13 +7,13 @@ Build log and **session handoff** for Vigil. A new Claude session should read th
 
 ## Current status (handoff)
 
-_Last updated: 2026-11-28, end of Phase 1._
+_Last updated: 2026-11-28, end of Phase 2 (local `make ci` green; CI result pending the owner's push)._
 
 | | |
 |---|---|
-| **Done** | Phase 0 ✅ (CI green on GitHub). Phase 1 ✅ built and verified locally (`make demo-phase1` passes); CI result pending the owner's push |
-| **Next** | **Phase 2: `mcp-tools` (Node/TS)**. See "Next phase" below |
-| **Codespace** | 2-core / 8 GB is enough through Phase 7; 4-core (`.devcontainer/full`) is needed from Phase 8 |
+| **Done** | Phase 0 ✅, Phase 1 ✅ (CI-green). Phase 2 ✅ built and verified locally: `make ci` green, `make demo-phase2` passes on the live stack |
+| **Next** | **Phase 3: orchestrator ingest + durable workflow + rca-agent over A2A**. See "Next phase" below |
+| **Where to develop** | Locally (preferred, no Codespaces quota) or Codespaces. See "Local development" below. Codespaces: 2-core is enough through Phase 7; 4-core from Phase 8 |
 
 ### How to resume (new chat / fresh Codespace)
 
@@ -22,11 +22,26 @@ make env && make bootstrap   # once per Codespace (postCreate does this in the d
 make up                      # Kafka, Postgres, Apicurio, LiteLLM, LGTM, Alertmanager, shopflow
 make smoke                   # infra health check (15 checks)
 make demo-phase1             # fault -> alert -> slow trace in Tempo (~2 min)
+make demo-phase2             # MCP client calls all 18 mcp-tools tools on the live stack (~1.5 min)
 make ci                      # lint + build + test, all languages (contracts-check needs a clean git tree)
 ```
 
 Endpoints (lite stack): Grafana :3000 · Prometheus :9090 · Loki :3100 · Tempo :3200 ·
-Alertmanager :9093 · LiteLLM :4000 · Apicurio :8081 · shopflow :8090 · Kafka :9092 · Postgres :5432.
+Alertmanager :9093 · LiteLLM :4000 · Apicurio :8081 · shopflow :8090 · mcp-tools :8003/mcp ·
+Kafka :9092 · Postgres :5432.
+
+### Local development (no Codespaces hours)
+
+Option A, same environment as Codespaces: install Docker Desktop (on Windows, with the WSL2
+backend; clone the repo inside WSL), then open the repo in VS Code → "Dev Containers: Reopen in
+Container" → `.devcontainer/dev` (or `full` for kind). `hostRequirements` only apply to Codespaces.
+
+Option B, native: Docker, .NET SDK 10.0.4xx, Node 24, uv 0.13.x (`uv` installs Python 3.13), GNU
+make. Then `make env && make bootstrap && make up`.
+
+Either way, put the LLM keys in `.env` (git-ignored). The `tcp_mtu_probing` fix is Codespaces-only
+and its failure elsewhere is harmless. A 16 GB machine runs the lite stack (~2.2 GB) and later the
+full kind profile.
 
 ### Working agreements (owner preferences)
 
@@ -34,6 +49,7 @@ Alertmanager :9093 · LiteLLM :4000 · Apicurio :8081 · shopflow :8090 · Kafka
   commit message (with the `Co-Authored-By` trailer). The owner commits and pushes.
 - One phase per session; plan → build → test → summarize → update this file → commit message.
 - Pin every dependency to a version **published ≥ 2 weeks ago**, verified against the registry.
+- Integration tests must not depend on test order (xUnit doesn't guarantee it). Give each test its own data.
 - Ask before adding a service, a new top-level dependency, or changing a §5 contract.
 
 ### Things a new session must know
@@ -49,23 +65,39 @@ Alertmanager :9093 · LiteLLM :4000 · Apicurio :8081 · shopflow :8090 · Kafka
 - TypeScript is pinned to 6.0.x until typescript-eslint supports TS 7.
 - Alertmanager posts to `http://orchestrator:8080/webhooks/alertmanager`. That endpoint is built in
   Phase 3; until then deliveries fail (expected, visible in Alertmanager logs).
+- **Disk space:** the Codespace disk is 32 GB and was 98% full during Phase 2. Loki then rejects
+  every push ("Ingester is shutting down", HTTP 503) while still reporting ready, so logs silently
+  vanish. `make smoke` now writes and reads back a Loki line and fails at ≥ 90% disk. Free space
+  with `docker builder prune -f` (build cache regrows ~0.5 GB per image build) and
+  `npm cache clean --force`.
+- **npm 11 `allowScripts`:** install scripts are opt-in (root `package.json`). Only
+  `@confluentinc/kafka-javascript` (fetches its prebuilt librdkafka) is allowed; a new native
+  dependency needs `npm install-scripts approve <pkg>`.
+- **OTel JS SDK 3.x** (`sdk-node` 0.301.x): `SimpleSpanProcessor({ exporter })` takes an options
+  object, and logs live in `@opentelemetry/api` (`logs`), not `api-logs`.
+- mcp-tools is consumed over MCP Streamable HTTP at `http://mcp-tools:8003/mcp` (compose network) or
+  `http://localhost:8003/mcp`. The Host allow-list (`MCP_ALLOWED_HOSTS`) must include the name the agents use.
 
-### Next phase: Phase 2, `mcp-tools` (Node/TS)
+### Next phase: Phase 3, orchestrator + rca-agent over A2A
 
-Done when: every tool is callable from an MCP client, and the guards are tested.
+Done when: an injected OOM produces a correct `Diagnosis`; killing the orchestrator mid-run resumes
+cleanly; one trace spans .NET → Python → Node.
 
-- MCP server over Streamable HTTP using the official TS SDK v2 (`@modelcontextprotocol/server`;
-  pick a release ≥ 2 weeks old). Mount it in `services/mcp-tools/src/server.ts` next to the health endpoints.
-- Namespaces:
-  - `k8s.*`: read-only via `@kubernetes/client-node`. No cluster exists in the lite profile, so
-    design for it plus a fake or kind-backed test.
-  - `obs.*`: PromQL (:9090), LogQL (:3100), TraceQL (:3200).
-  - `kafka.*`: lag, topics, bounded DLQ peek, schema lookup in Apicurio. Use
-    `@confluentinc/kafka-javascript`.
-  - `load.*`: run an allow-listed k6 scenario (`deploy/k6/`).
-- Guards: output size caps, time-window limits, untrusted content (logs, payloads) wrapped and
-  labelled as data, a read-only service account.
-- Also in Phase 2: Node OTel (deferred from Phase 1), the mcp-tools Dockerfile and a compose service.
+- **orchestrator (.NET):** Alertmanager webhook (`/webhooks/alertmanager`) → dedupe/fingerprint →
+  `vigil.signals.v1`; incident state machine on Agent Framework workflows with Postgres
+  checkpoints + Kafka events before each step; A2A client (preview packages behind a wrapper);
+  re-attach to A2A tasks by id after restart; budgets → `Escalated`.
+- **rca-agent (Python):** A2A server; LangGraph hypothesis loop over the MCP Python SDK client
+  against `http://mcp-tools:8003/mcp`; returns `Diagnosis`. Propagate `traceparent` on the MCP
+  HTTP requests (mcp-tools already continues it, see `tests/mcp-e2e.test.ts`).
+- **OOM in the lite profile:** there is no cluster, so `k8s.*` tools return "no cluster". The
+  agent must diagnose `memory_leak` from `obs.*`: working-set growth (`obs.promql_range`), the
+  restart (process start time / `up` gaps), `OutOfMemory` lines (`obs.logql_query`). Decide in
+  Phase 3 whether that is enough, or whether a Docker-backed adapter is needed (it would require
+  the Docker socket, i.e. root-equivalent, so the default answer is no).
+- Agents must treat `untrusted_data` blocks as evidence only (mcp-tools labels them; the prompt
+  must quote the `boundary`).
+- Validate contracts at the orchestrator boundary (backlog item below).
 
 ### Backlog / known gaps (carried forward)
 
@@ -73,7 +105,13 @@ Done when: every tool is callable from an MCP client, and the guards are tested.
 - No k8s-level alerts (OOMKilled, CrashLoopBackOff) in the lite profile; they arrive with kube-state-metrics in Phase 8.
 - LiteLLM response caching and spend tracking: Phase 9. Ollama fallback: not in the stack yet.
 - No real LLM call verified yet (Codespaces secrets weren't attached to this Codespace).
-- Dockerfiles exist only for shopflow; each platform service gets one when it becomes deployable.
+- Dockerfiles exist for shopflow and mcp-tools; each platform service gets one when it becomes deployable.
+- mcp-tools: `k8s.*` is verified against a fake API server only (real client code path); a kind-backed run comes with Phase 8, along with applying `deploy/kind/rbac/mcp-tools-readonly.yaml`.
+- mcp-tools: Kafka has no ACLs in lite, so Kafka read-only access is enforced in code and by tests, not by the broker (Strimzi `KafkaUser` ACLs in Phase 8).
+- mcp-tools: load runs are kept in memory (lost on restart; the agent re-runs). Fine for perf iterations; revisit if Phase 6 needs durability.
+- mcp-tools: no auth on `/mcp` (compose network only, Host-header checked). Add a bearer token or a NetworkPolicy in Phase 8.
+- shopflow's OTLP log bodies are the message template (`Content root path: {ContentRoot}`), not the formatted text; structured values sit in attributes. Agents can read them, but consider `IncludeFormattedMessage = true` in `Vigil.ServiceDefaults`.
+- The shopflow consumer schema isn't registered in Apicurio yet; register it for DLQ triage (Phase 5).
 
 ---
 
@@ -82,9 +120,9 @@ Done when: every tool is callable from an MCP client, and the guards are tested.
 | Phase | Deliverable | Status |
 |---|---|---|
 | 0 | Monorepo skeleton, contracts + codegen, Makefile, Compose `lite`, CI | ✅ |
-| 1 | shopflow + OTel → LGTM + Alertmanager, seedable bugs | ✅ (CI pending push) |
-| 2 | mcp-tools (Node) with all 4 tool namespaces | ⏳ next |
-| 3 | orchestrator ingest + durable workflow + rca-agent over A2A | ⏳ |
+| 1 | shopflow + OTel → LGTM + Alertmanager, seedable bugs | ✅ |
+| 2 | mcp-tools (Node) with all 4 tool namespaces | ✅ (CI pending push) |
+| 3 | orchestrator ingest + durable workflow + rca-agent over A2A | ⏳ next |
 | 4 | Policy + executor + console approvals | ⏳ |
 | 5 | dlq-agent (.NET) + replay ledger | ⏳ |
 | 6 | perf-agent (Python) + k6 | ⏳ |
@@ -95,9 +133,69 @@ Done when: every tool is callable from an MCP client, and the guards are tested.
 
 ---
 
+## Phase 2: mcp-tools (2026-11-28)
+
+**Done-when:** every tool is callable from an MCP client; guards tested. ✅ Locally verified:
+`make ci` green, and `make demo-phase2` on the live stack had an MCP client call all 18 tools.
+`obs.logql_query` returned 20 real shopflow "Dead-lettered" error lines; `obs.traceql_search` found
+shopflow traces; `kafka.peek_dlq` read a 221-message DLQ without committing; `load.start_run` ran
+k6 (4 VUs, 20 s: 374 requests, p99 145 ms). The caller's trace id came back from Tempo with 76
+mcp-tools spans.
+
+### Delivered
+- **`services/mcp-tools`** (Node 24, TS 6 strict): MCP TypeScript SDK **v2.4.0**
+  (`createMcpHandler` + `toNodeHandler`, stateless Streamable HTTP; serves 2026-07-28 and 2025-era
+  clients) on plain `node:http` next to the health endpoints. 18 tools:
+  - `k8s.*` (5, `@kubernetes/client-node` 2.0.2): pods with last-termination reason, describe
+    (env values never returned), logs (`previous`), events, deployments. Namespace allow-list.
+  - `obs.*` (6): PromQL instant/range (range series summarised + downsampled), LogQL, TraceQL
+    search, get trace (span tree), active alerts.
+  - `kafka.*` (4, `@confluentinc/kafka-javascript` 1.11.0): topics, consumer lag, DLQ peek
+    (assign-only consumer: no group join, no commit), Apicurio schema lookup.
+  - `load.*` (3): allow-listed k6 scenarios, async start/poll, one at a time, idempotency key.
+- **Guards** (`guards.ts`, `toolkit.ts`): 32 KB result cap (trims the largest arrays and keeps valid
+  JSON), 2 KB per untrusted item, untrusted-data blocks with random boundary and injection flags,
+  ≤ 6 h windows and ≤ 72 h look-back, input bounds in every schema, Host-header check, 1 MiB
+  body limit, upstream timeouts and size cap. Read-only RBAC manifest `deploy/kind/rbac/`.
+- **Node OTel** (SDK 3.x line): SERVER span per `/mcp` request continuing the caller's
+  `traceparent`; `execute_tool <name>` spans (GenAI conventions); undici spans for upstream calls;
+  tool metrics; OTLP logs with trace ids.
+- **Image + stack:** `services/mcp-tools/Dockerfile` (node:24-alpine + k6 2.4.0 binary, non-root,
+  npm removed, 449 MB: node 126 MB, k6 63 MB). Compose service `mcp-tools` (:8003, 512 MB limit)
+  started by `make up`. CI job `mcp-tools-image` builds and smoke-tests it.
+- **Tooling:** `make demo-phase2`, `make mcp-logs`; `make smoke` gained a Loki write/read probe, a
+  disk check and mcp-tools readiness.
+- **Tests (105, Vitest):** guards (unit); obs against fake Prometheus/Loki/Tempo/Alertmanager;
+  k8s against a fake Kubernetes API; kafka unit tests plus **Testcontainers Kafka 4.4** integration
+  (lag, peek newest/earliest, binary payloads, peek moves no offsets and creates no group); load
+  via a fake k6 executable through the real spawn path; an end-to-end test over real HTTP (tools
+  list, every tool callable, Host 403, 413, trace propagation into tool spans); static read-only
+  checks of source and RBAC.
+
+### Decisions
+- **Stateless** MCP endpoint (fresh server per request, per the SDK v2 guidance). Simple to scale
+  and restart; nothing to resume.
+- **Async load runs** (`start_run` → `get_run`): a multi-minute k6 run would exceed MCP client
+  request timeouts.
+- **k6 bundled in the mcp-tools image** instead of a k6 sidecar or Docker-in-Docker: no Docker socket, and
+  agents can only choose a scenario id and bounded VUs/duration.
+- **No Docker-backed `k8s.*` in lite:** it would need the Docker socket (root-equivalent).
+- **Injection phrases are flagged, not removed:** removing them would hide evidence; the
+  `possible_prompt_injection` flag feeds the Phase 9 injection evals.
+- Manual W3C context extraction in `server.ts` instead of `instrumentation-http`, which avoids
+  ESM loader hooks.
+- `apiError` reports the client's message for non-network failures (a plain-HTTP kubeconfig was
+  being misreported as "unreachable").
+
+### Found and fixed in the environment
+- Disk at 98% made Loki drop every log while reporting ready (see "Things a new session must
+  know"). Pruned 3.8 GB of Docker build cache; added smoke checks.
+
+---
+
 ## Phase 1: shopflow, OTel, alerting (2026-11-28)
 
-**Done-when:** a bug flag fires an alert and shows a trace in Tempo. ✅ Verified with `make demo-phase1`:
+**Done-when:** a bug flag fires an alert and shows a trace in Tempo. ✅ CI green. Verified with `make demo-phase1`:
 `slow_query` → `ShopflowHighLatency` (only on `/orders/{id}`) in about 80 s → Tempo trace with an
 801 ms `pg_sleep` DB span.
 

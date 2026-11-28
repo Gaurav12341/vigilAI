@@ -86,8 +86,8 @@ up: ## Start the lite stack and register schemas
 	$(COMPOSE) up -d --wait kafka postgres apicurio litellm lgtm alertmanager
 	$(COMPOSE) up kafka-init --exit-code-from kafka-init
 	scripts/register-schemas.sh
-	$(COMPOSE) up -d --build --wait shopflow
-	@echo "Grafana :3000 · Prometheus :9090 · Tempo :3200 · Loki :3100 · Alertmanager :9093 · LiteLLM :4000 · Apicurio :8081 · shopflow :8090 · Kafka :9092 · Postgres :5432"
+	$(COMPOSE) up -d --build --wait shopflow mcp-tools
+	@echo "Grafana :3000 · Prometheus :9090 · Tempo :3200 · Loki :3100 · Alertmanager :9093 · LiteLLM :4000 · Apicurio :8081 · shopflow :8090 · mcp-tools :8003/mcp · Kafka :9092 · Postgres :5432"
 
 .PHONY: down
 down: ## Stop the lite stack (keeps volumes)
@@ -139,6 +139,14 @@ rules-test: ## Validate alert rules + Alertmanager config, run promtool rule uni
 .PHONY: demo-phase1
 demo-phase1: ## Phase 1 acceptance: fault -> alert -> slow trace in Tempo (FAULT, ALERT optional)
 	scripts/demo-phase1.sh $(FAULT) $(or $(ALERT),ShopflowHighLatency)
+
+.PHONY: demo-phase2
+demo-phase2: ## Phase 2 acceptance: an MCP client calls all mcp-tools tools on the live stack (~1.5 min)
+	node scripts/demo-phase2.mjs $(or $(MCP_URL),http://localhost:8003/mcp)
+
+.PHONY: mcp-logs
+mcp-logs: ## Follow mcp-tools logs
+	$(COMPOSE) logs -f mcp-tools
 
 .PHONY: up-full
 up-full: ## kind + Helm full profile (Phase 8)

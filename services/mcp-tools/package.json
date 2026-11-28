@@ -1,8 +1,8 @@
 {
   "name": "@vigil/mcp-tools",
-  "version": "0.1.0",
+  "version": "0.2.0",
   "private": true,
-  "description": "Read-only MCP tool server (k8s.*, obs.*, kafka.*, load.*). Phase 0 skeleton: health endpoints only.",
+  "description": "Read-only MCP tool server (k8s.*, obs.*, kafka.*, load.*) over Streamable HTTP.",
   "type": "module",
   "main": "dist/main.js",
   "scripts": {
@@ -12,6 +12,21 @@
     "start": "node dist/main.js"
   },
   "dependencies": {
-    "@vigil/contracts": "0.1.0"
+    "@confluentinc/kafka-javascript": "1.11.0",
+    "@kubernetes/client-node": "2.0.2",
+    "@modelcontextprotocol/node": "2.1.2",
+    "@modelcontextprotocol/server": "2.4.0",
+    "@opentelemetry/api": "1.10.0",
+    "@opentelemetry/instrumentation-undici": "0.35.1",
+    "@opentelemetry/sdk-node": "0.301.2",
+    "@vigil/contracts": "0.1.0",
+    "zod": "4.6.7"
+  },
+  "devDependencies": {
+    "@modelcontextprotocol/client": "2.4.0",
+    "@opentelemetry/context-async-hooks": "3.1.1",
+    "@opentelemetry/core": "3.1.1",
+    "@opentelemetry/sdk-trace": "3.1.1",
+    "testcontainers": "12.2.1"
   }
 }

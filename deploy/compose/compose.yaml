@@ -1,5 +1,5 @@
 # Vigil `lite` profile: infrastructure (Kafka, Postgres, Apicurio, LiteLLM, Grafana LGTM,
-# Alertmanager) + the shopflow demo app. Platform services are added as they are built.
+# Alertmanager) + the shopflow demo app + platform services as they are built (mcp-tools).
 # Memory limits cap the stack at ~5.3 GB; actual use is ~2 GB (see `make mem`).
 name: vigil
 
@@ -179,6 +179,41 @@ services:
     # Like a Kubernetes pod: the memory_leak fault ends in an OOM kill and a restart.
     restart: unless-stopped
     mem_limit: 384m
+
+  # ---- platform service 5: read-only MCP tool server (k8s.*, obs.*, kafka.*, load.*)
+  mcp-tools:
+    build:
+      context: ../..
+      dockerfile: services/mcp-tools/Dockerfile
+    image: vigil/mcp-tools:dev
+    ports:
+      - "8003:8003"
+    environment:
+      PORT: "8003"
+      MCP_ALLOWED_HOSTS: localhost,127.0.0.1,mcp-tools
+      PROMETHEUS_URL: http://lgtm:9090
+      LOKI_URL: http://lgtm:3100
+      TEMPO_URL: http://lgtm:3200
+      ALERTMANAGER_URL: http://alertmanager:9093
+      APICURIO_URL: http://apicurio:8080
+      KAFKA_BOOTSTRAP: kafka:19092
+      # No cluster in the lite profile: k8s.* tools explain that and point to obs.*.
+      K8S_MODE: disabled
+      LOAD_TARGET_URL: http://shopflow:8080
+      DEPLOYMENT_ENVIRONMENT: lite
+      OTEL_EXPORTER_OTLP_ENDPOINT: http://lgtm:4318
+      OTEL_EXPORTER_OTLP_PROTOCOL: http/protobuf
+      OTEL_METRIC_EXPORT_INTERVAL: "10000"
+    depends_on:
+      kafka:
+        condition: service_healthy
+      lgtm:
+        condition: service_healthy
+      apicurio:
+        condition: service_healthy
+    restart: unless-stopped
+    # Node heap + a k6 run (≤ 50 VUs) fit comfortably.
+    mem_limit: 512m
 
 volumes:
   kafka-data:

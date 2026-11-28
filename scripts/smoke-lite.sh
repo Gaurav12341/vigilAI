@@ -25,5 +25,25 @@ check "litellm liveliness"  curl -fsS http://localhost:4000/health/liveliness
 check "litellm models"      curl -fsS -H "Authorization: Bearer $LITELLM_MASTER_KEY" http://localhost:4000/v1/models
 check "grafana"             curl -fsS http://localhost:3000/api/health
 check "otlp http receiver"  bash -c "curl -sS -o /dev/null -w '%{http_code}' -X POST -H 'Content-Type: application/json' -d '{}' http://localhost:4318/v1/traces | grep -q 200"
+# Loki rejects pushes ("Ingester is shutting down", HTTP 503) once its disk is >90% full, while
+# still reporting ready. Write a line and read it back so a silent log outage fails the smoke.
+loki_probe() {
+  local now line
+  now="$(date +%s)"
+  line="vigil-smoke-$now-$RANDOM"
+  curl -fsS -X POST -H 'Content-Type: application/json' http://localhost:3100/otlp/v1/logs \
+    -d "{\"resourceLogs\":[{\"resource\":{\"attributes\":[{\"key\":\"service.name\",\"value\":{\"stringValue\":\"vigil-smoke\"}}]},\"scopeLogs\":[{\"logRecords\":[{\"timeUnixNano\":\"${now}000000000\",\"body\":{\"stringValue\":\"$line\"}}]}]}]}" || return 1
+  for _ in 1 2 3 4 5; do
+    sleep 2
+    curl -fsS -G http://localhost:3100/loki/api/v1/query_range \
+      --data-urlencode 'query={service_name="vigil-smoke"}' --data-urlencode "start=$((now - 60))000000000" \
+      | grep -q "$line" && return 0
+  done
+  return 1
+}
+check "loki ingests logs"   loki_probe
+disk_pct="$(df --output=pcent /var/lib/docker 2>/dev/null | tail -1 | tr -dc '0-9')"
+check "docker disk ${disk_pct:-?}% used (<90%)" test "${disk_pct:-0}" -lt 90
+check "mcp-tools ready"     curl -fsS http://localhost:8003/health/ready
 
 exit $fail
