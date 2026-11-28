@@ -126,9 +126,11 @@ public sealed class IntegrationTests(ShopflowFixture fixture) : IAsyncLifetime
     [Fact]
     public async Task NPlusOneReturnsSameDataAsJoinedQuery()
     {
-        var joined = await _client.GetFromJsonAsync<List<Order>>(new Uri("/customers/3/orders", UriKind.Relative), Ct);
+        // A customer no other test writes to, so it has exactly the seeded orders whatever the test order.
+        var uri = new Uri($"/customers/{ReadOnlyCustomerId}/orders", UriKind.Relative);
+        var joined = await _client.GetFromJsonAsync<List<Order>>(uri, Ct);
         await SetFaultAsync("n_plus_one", []);
-        var nPlusOne = await _client.GetFromJsonAsync<List<Order>>(new Uri("/customers/3/orders", UriKind.Relative), Ct);
+        var nPlusOne = await _client.GetFromJsonAsync<List<Order>>(uri, Ct);
 
         Assert.NotNull(joined);
         Assert.NotNull(nPlusOne);
@@ -155,10 +157,16 @@ public sealed class IntegrationTests(ShopflowFixture fixture) : IAsyncLifetime
         Assert.Equal(HttpStatusCode.BadRequest, badParam.StatusCode);
     }
 
+    /// <summary>Tests that place orders use this customer.</summary>
+    private const int WritingCustomerId = 3;
+
+    /// <summary>Never written to by any test.</summary>
+    private const int ReadOnlyCustomerId = 250;
+
     private async Task<Order> PlaceOrderAsync()
     {
         using var resp = await _client.PostAsJsonAsync("/orders",
-            new { customerId = 3, items = new[] { new { sku = "SKU-42", quantity = 2, unitPrice = 9.5m } } }, Ct);
+            new { customerId = WritingCustomerId, items = new[] { new { sku = "SKU-42", quantity = 2, unitPrice = 9.5m } } }, Ct);
         resp.EnsureSuccessStatusCode();
         return (await resp.Content.ReadFromJsonAsync<Order>(Ct))!;
     }
