@@ -1,5 +1,5 @@
 """Create .env from .env.example, filling values that are already set in the environment
-(e.g. Codespaces secrets GROQ_API_KEY, GEMINI_API_KEY, OPENROUTER_API_KEY).
+(e.g. Codespaces secrets GROQ_API_KEY, GEMINI_API_KEY, OPENROUTER_API_KEY, NVIDIA_API_KEY).
 Values are written only to the local, git-ignored .env file and never printed."""
 
 import os

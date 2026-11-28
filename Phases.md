@@ -105,7 +105,14 @@ services) and later the full kind profile.
   tokens and 21 LLM calls**, so Groq alone allows ~4–5 investigations/day: plan Phase 9 eval runs
   over several days, with response caching, and record the model that actually answered.
   Groq removed `llama-3.3-70b-versatile` (404); the Groq fallback is `qwen/qwen3.8-27b`. OpenRouter's
-  free Gemma is often 429 upstream; `nemotron-3.5-super-vl:free` is the next fallback. No Gemini key yet.
+  free Gemma is often 429 upstream; `nemotron-3.5-super-vl:free` is the next fallback.
+  NVIDIA build API (`NVIDIA_API_KEY`): `nemotron-3.5-super-vl-120b-a12b` works (~2–5 s); Kimi K3.1 and
+  GLM 5.3 timed out at 120 s, Mistral Large 4 took 60 s. Free credits are finite (no headers expose
+  them; check build.nvidia.com). Gemini (`GEMINI_API_KEY`): free-tier Flash 3.6–3.8 returned 503
+  "high demand"; `gemini-3.5-flash-lite` works (~1 s); 2.5 Flash is retired for new keys. Gemini
+  limits are per project and only visible in AI Studio (aistudio.google.com/rate-limit).
+  Fallback order: Groq gpt-oss-120b → Groq Qwen → OpenRouter Gemma → OpenRouter Nemotron → NVIDIA
+  Nemotron → Gemini Flash-Lite. Evals (Phase 9) run Groq-only with fallbacks off.
 - **Owner decision (2026-11-28): stay on Groq's free tier; no paid credits.** Phase 9 runs real-LLM
   evals within that budget: ~4–5 investigations/day, about **10 over 2 days**. Real-LLM numbers
   must be reported with their n; the full scenario suite still runs with a mocked LLM (CI).
