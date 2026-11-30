@@ -1,5 +1,93 @@
 @import "tailwindcss";
 
+/* Vigil console tokens. Dark only (CLAUDE.md §10). One accent per service runtime so a step's
+   origin reads at a glance: .NET = violet, Python = amber, Node = emerald. */
+@theme {
+  --font-sans:
+    ui-sans-serif, system-ui, -apple-system, "Segoe UI", Roboto, "Helvetica Neue", sans-serif;
+  --font-mono: ui-monospace, "SFMono-Regular", "JetBrains Mono", Menlo, Consolas, monospace;
+
+  --color-surface: oklch(0.17 0.004 260);
+  --color-surface-raised: oklch(0.205 0.005 260);
+  --color-line: oklch(0.28 0.006 260);
+  --color-muted: oklch(0.68 0.01 260);
+
+  --color-dotnet: oklch(0.72 0.15 295);
+  --color-python: oklch(0.8 0.14 80);
+  --color-node: oklch(0.76 0.14 160);
+
+  /* Strong curves (emil-design-eng): ease-out for entering/feedback, ease-in-out for movement. */
+  --ease-out: cubic-bezier(0.23, 1, 0.32, 1);
+  --ease-in-out: cubic-bezier(0.77, 0, 0.175, 1);
+}
+
 :root {
   color-scheme: dark;
+}
+
+body {
+  font-feature-settings: "cv11", "ss01";
+}
+
+.tabular {
+  font-variant-numeric: tabular-nums;
+}
+
+/* Pressable feedback: the interface heard you. */
+.pressable {
+  transition:
+    transform 160ms var(--ease-out),
+    background-color 150ms ease,
+    border-color 150ms ease,
+    color 150ms ease;
+}
+.pressable:active:not(:disabled) {
+  transform: scale(0.97);
+}
+
+/* New rows/steps arriving live slide in once; existing ones never re-animate. */
+.enter {
+  transition:
+    opacity 260ms var(--ease-out),
+    transform 260ms var(--ease-out);
+  @starting-style {
+    opacity: 0;
+    transform: translateY(6px);
+  }
+}
+
+/* A state that just changed gets one soft highlight, then settles. */
+.flash {
+  animation: flash 1.2s var(--ease-out);
+}
+@keyframes flash {
+  from {
+    background-color: oklch(0.8 0.14 80 / 0.12);
+  }
+}
+
+/* Live dot: the only looping motion, and only while something is actually in flight. */
+.live-dot {
+  animation: live 1.6s ease-in-out infinite;
+}
+@keyframes live {
+  50% {
+    opacity: 0.35;
+  }
+}
+
+@media (prefers-reduced-motion: reduce) {
+  .enter {
+    transition: opacity 200ms ease;
+    @starting-style {
+      opacity: 0;
+      transform: none;
+    }
+  }
+  .pressable:active:not(:disabled) {
+    transform: none;
+  }
+  .live-dot {
+    animation: none;
+  }
 }

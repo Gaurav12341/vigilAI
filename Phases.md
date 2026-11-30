@@ -6,14 +6,14 @@ build logs go to [docs/phases/history.md](docs/phases/history.md), gotchas and p
 
 ## Current status
 
-_Last updated: 2026-11-28, end of Phase 4a (orchestrator: policy + deterministic executor)._
+_Last updated: 2026-11-30, end of Phase 4 (policy, deterministic executor, console)._
 
 | | |
 |---|---|
-| **Done** | Phases 0–3 ✅ ([phase 3 acceptance](docs/acceptance/phase3-20261128T160752Z.json)). **Phase 4a ✅ in code + tests** (89 orchestrator tests green, fake cluster); live `make demo-phase4` not yet run (needs the owner's OK for the LLM) |
-| **Next** | **Phase 4b: console** (3 screens, SSE, approvals via `vigil.decisions.v1`, Playwright), then run `make demo-phase4` — see below |
+| **Done** | Phases 0–4 ✅. Phase 4 acceptance: [phase4-20261130T191549Z.json](docs/acceptance/phase4-20261130T191549Z.json) (11/11 checks, Resolved, 3,744 tokens; see the lite caveat below). Earlier run [phase4-20261130T190358Z.json](docs/acceptance/phase4-20261130T190358Z.json) failed its dry run (no CPU limit on shopflow, fixed) |
+| **Next** | **Phase 5: dlq-agent (.NET) + replay ledger** (DLQ scenarios with 0 duplicate replays) |
 | **Plan changes (owner, 2026-11-28)** | Argo CD, Strimzi and Chaos Mesh dropped; the kind profile is minimal (Phase 8); console polish merged into Phase 4 (Phase 7 gone); real-LLM evals budgeted to ~10 investigations on Groq (CLAUDE.md §9) |
-| **LLM** | Groq free tier only for evals (~200K tokens/day, 8K/min). rca-agent now runs a no-LLM baseline evidence pack and prompt-cache-friendly prompts; **re-measure tokens per investigation** with the next real run (was ~42K before these changes). Ask the owner before any real-LLM run |
+| **LLM** | Groq free tier only for evals (~200K tokens/day, 8K/min). rca-agent now runs a no-LLM baseline evidence pack and prompt-cache-friendly prompts; tokens per investigation measured **2,850 and 3,744** in the two Phase 4 runs (n=2; was ~42K before the cuts). Ask the owner before any real-LLM run |
 
 ### Resume
 
@@ -27,7 +27,8 @@ make ci                      # on the 2-core Codespace: `make down` first (memor
 Demos: `make demo-phase1` (alert → trace), `make demo-phase2` (all MCP tools),
 `make demo-phase3` (OOM → Diagnosis, orchestrator SIGKILL + resume, cross-language trace;
 **uses the LLM**, ask first), `make demo-phase4` (OOM → proposal → SIGKILL while awaiting approval
-→ approve → executor fix → verified; **uses the LLM**, the script asks). CLI approval until the
+→ approve in the console → executor fix → verified; **uses the LLM**, the script asks; `MANUAL=1` lets
+you click Approve yourself at http://localhost:3001). Console: incidents, live timeline, approvals. CLI approval until the
 console exists: `make decide ID=inc-… DECISION=approved|rejected`.
 
 Endpoints: Grafana :3000 · Prometheus :9090 · Loki :3100 · Tempo :3200 · Alertmanager :9093 ·
@@ -54,7 +55,7 @@ Postgres :5432.
 - Agent Framework checkpoints are stored verbatim (`text`); A2A numbers arrive as doubles;
   mcp 2.x uses httpx2 (manual `traceparent`); A2A polls must not carry the incident trace.
 
-### Phase 4 (split: 4a orchestrator ✅, 4b console ⏳)
+### Phase 4 ✅ (4a orchestrator, 4b console)
 
 Done when: alert → diagnosis → **approve in the console** → fix by the deterministic executor →
 verified → resolved, with automatic rollback on failed verification; an approval pending while the
@@ -73,18 +74,33 @@ wins), migration `002_remediation.sql` (proposals, approval_decisions, action_ru
 `GET /incidents/{id}` now returns proposal/decision/action/audit. Lite adapter supports
 `restart_deployment` + `patch_resources`; other allow-listed actions fail their dry run until kind.
 
-**4b (next session):** console (Next.js + shadcn/ui): Incidents list, Incident detail (live step
-timeline via SSE from Kafka, evidence, proposal card with Approve/Reject, Tempo link), Benchmarks
-placeholder. BFF publishes `ApprovalDecision` (same CloudEvent as `scripts/decide.sh`) and writes
-an `audit_log` row (actor = user) in one outbox transaction. UI skills installed in
-`.claude/skills/` (emil-design-eng, animate, choreograph, review-animations, design-taste-frontend).
-Then: Playwright smoke, `make demo-phase4` with the owner's OK, README status.
+**4b (done):** `services/console` (Next.js 16, Tailwind v4, shadcn-style components, no motion
+library): Incidents list, Incident detail (state rail, live step timeline via SSE from Kafka
+coloured by service language, diagnosis/evidence, proposal card with Approve/Reject, action result,
+audit trail, "View trace" → Grafana/Tempo), Benchmarks (reads `evals/results/`, empty until Phase 9).
+BFF validates with zod, checks the incident still waits for this proposal, then writes the
+`audit_log` row and a `console_outbox` row in one transaction; the outbox loop publishes the
+`ApprovalDecision` CloudEvent. Tests: 12 Vitest (BFF), Playwright smoke (4) + `approve.spec.ts`
+(used by the demo).
+
+**Acceptance (2026-11-30, real LLM, n=1 passing run):** memory_leak → ShopflowMemoryHigh → `oom`
+diagnosis → `patch_resources` memoryLimit 384Mi→576Mi (medium risk) → orchestrator SIGKILLed while
+AwaitingApproval, still waiting after restart → Approve clicked in the console (Playwright) →
+dry run → real `docker update` via the socket proxy → verification (max working set 144.7 MiB < 250 MiB
+over 120 s) → **Resolved**. **Caveat:** shopflow was OOM-restarted at its 384 MiB limit 36 s
+*before* the patch was applied, and a lite restart clears the fault flag, so verification passed
+because of that restart, not because of the patch. The loop (approval, durability, apply,
+verify) is shown; fix quality is not. The first run's `patch_resources` (with `cpuLimit`) was
+correctly refused by the dry run because shopflow had no CPU limit; compose now sets `cpus: 1.0`.
 
 ### Backlog
 
 - **Lite caveat:** shopflow fault flags are in memory, so a container restart also clears the
   injected fault. Any restart "fixes" any lite fault: fine for the Phase 4 loop, but Phase 9 evals
   must not score fix quality on restarts in lite (persist fault flags across restarts, or score on kind).
+  The Phase 4 acceptance run hit exactly this (OOM restart before the patch); the demo should also
+  record whether shopflow restarted between proposal and verification.
+- Rollback path verified in integration tests (fake cluster), not yet in a live run.
 - Incidents whose checkpoint predates a workflow graph change are escalated ("incompatible
   checkpoint"), not resumed (the Phase 3 leftovers in the dev DB were).
 - rca-agent keeps A2A tasks in memory (an rca-agent restart → orchestrator re-sends; tested).

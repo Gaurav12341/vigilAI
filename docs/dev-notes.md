@@ -64,6 +64,15 @@ Environment quirks, framework gotchas and LLM-provider findings collected while 
     regexes are anchored automatically; requests from anything but the `orchestrator` host get 403.
   - The test fixture's AUTO_APPROVE is a mutable `OrchestratorOptions` the auto-approve test flips
     (and resets); everything else waits for a human.
+  - `DOCKER_GID` lives in `.env` (990 on Codespaces). A plain `docker compose up` without it starts
+    socket-proxy with gid 0 → "permission denied" on the socket; the demo scripts export it too.
+  - Console: `@confluentinc/kafka-javascript` is a native addon; Next's standalone trace misses it,
+    so the Dockerfile copies it (+ `bindings`, `file-uri-to-path`) explicitly and `next.config.ts`
+    marks it and `pg` as `serverExternalPackages`. Kafka/outbox loops start in `instrumentation.ts`.
+  - Playwright on the Codespace needs `sudo npx playwright install-deps chromium` once (libatk etc.).
+  - ESLint must ignore `.claude/**` (installed UI skills ship their own JS).
+  - Disk: image builds fill the 32 GB Codespace disk; `docker builder prune -af` and removing
+    dangling volumes brought it from 96% to 85%. `make smoke` warns at 90%.
 
 ## LLM providers (measured 2026-11-28)
 

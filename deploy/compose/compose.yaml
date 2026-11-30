@@ -183,6 +183,8 @@ services:
     # Like a Kubernetes pod: the memory_leak fault ends in an OOM kill and a restart.
     restart: unless-stopped
     mem_limit: 384m
+    # A CPU limit like a Kubernetes pod spec; patch_resources is bounded to ±50% of it.
+    cpus: 1.0
 
   # ---- platform service 5: read-only MCP tool server (k8s.*, obs.*, kafka.*, load.*)
   mcp-tools:
@@ -253,6 +255,31 @@ services:
     networks: [default, executor]
     restart: unless-stopped
     mem_limit: 384m
+
+  # ---- platform service 6: console (Next.js UI + BFF: approvals, audit, SSE bridged from Kafka)
+  console:
+    build:
+      context: ../..
+      dockerfile: services/console/Dockerfile
+    image: vigil/console:dev
+    ports:
+      - "3001:3001"
+    environment:
+      ORCHESTRATOR_URL: http://orchestrator:8080
+      KAFKA_BOOTSTRAP: kafka:19092
+      DATABASE_URL: postgres://${POSTGRES_USER}:${POSTGRES_PASSWORD}@postgres:5432/${POSTGRES_DB}
+      # Browser-facing Grafana for "View trace" links.
+      GRAFANA_URL: ${GRAFANA_PUBLIC_URL:-http://localhost:3000}
+      EVAL_RESULTS_DIR: /app/evals-results
+    volumes:
+      - ../../evals/results:/app/evals-results:ro
+    depends_on:
+      orchestrator:
+        condition: service_started
+      kafka-init:
+        condition: service_completed_successfully
+    restart: unless-stopped
+    mem_limit: 256m
 
   # Infra for the executor's lite adapter: the orchestrator never sees the Docker socket. This
   # proxy (Go, no shell) allows exactly inspect/restart/update of the shopflow container, only

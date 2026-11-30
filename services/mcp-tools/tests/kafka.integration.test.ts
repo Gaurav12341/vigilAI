@@ -47,7 +47,17 @@ async function commitOffset(topic: string, partition: number, offset: number): P
     });
   });
   c.assign([{ topic, partition, offset }]);
-  c.commitSync({ topic, partition, offset });
+  // A fresh broker may not have loaded the group coordinator yet ("Not coordinator" /
+  // "Coordinator load in progress" are retriable); retry for up to ~15 s.
+  for (let attempt = 0; ; attempt++) {
+    try {
+      c.commitSync({ topic, partition, offset });
+      break;
+    } catch (err) {
+      if (attempt >= 30 || !/coordinator/i.test(String(err))) throw err;
+      await new Promise((r) => setTimeout(r, 500));
+    }
+  }
   await new Promise<void>((resolve) =>
     c.disconnect(() => {
       resolve();

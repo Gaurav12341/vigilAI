@@ -5,6 +5,24 @@ current handoff is in [Phases.md](../../Phases.md); this file is reference mater
 
 ---
 
+## Phase 4b: console + live acceptance (2026-11-30)
+
+- Console (Next.js 16, Tailwind v4, zod, pg, `@confluentinc/kafka-javascript` 1.11.0, Playwright
+  1.65.1): 3 screens, SSE from a per-process Kafka consumer (latest offsets), approvals through a
+  `console_outbox` + `audit_log` transaction. UI motion follows the emil-design-eng skill (CSS only,
+  custom ease-out, press scale, `@starting-style` entrances, reduced-motion respected).
+- Live run 1 ([phase4-20261130T190358Z.json](../acceptance/phase4-20261130T190358Z.json), 2,850
+  tokens): `patch_resources` with `cpuLimit` → dry run refused (shopflow had no CPU limit, so ±50%
+  is undefined) → Failed, nothing applied. Fix: compose sets `cpus: 1.0` on shopflow.
+- Live run 2 ([phase4-20261130T191549Z.json](../acceptance/phase4-20261130T191549Z.json), 3,744
+  tokens): 11/11 checks, `patch_resources` memory 384Mi→576Mi applied via the socket proxy,
+  verification 144.7 MiB < 250 MiB over 120 s → Resolved. Confounded: shopflow was OOM-restarted
+  (which clears lite fault flags) 36 s before the apply.
+- Ops: the Codespace rebooted mid-session (services came back unordered; `make up` fixes it); image
+  rebuilds filled the disk to 100% twice (`docker builder prune -af`).
+
+---
+
 ## Phase 4a: policy + deterministic executor (2026-11-28)
 
 **Done-when (4a share):** proposal → approval → executor → verified → resolved, rollback on failed

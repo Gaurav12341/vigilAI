@@ -4,14 +4,17 @@
 investigates them with real tools, proposes a fix, waits for approval, applies it safely, and
 verifies the result. Every step is traced and measured.
 
-> **Status: Phase 3 of 10 complete.** Contracts, codegen, the local stack, CI, the `shopflow` demo
+> **Status: Phase 4 of 10 complete.** Contracts, codegen, the local stack, CI, the `shopflow` demo
 > app, `mcp-tools` (18 read-only MCP tools), the `orchestrator` (alert ingest, durable incident
-> workflow) and `rca-agent` (LangGraph over MCP, served over A2A) are in place. In the Phase 3
-> acceptance run an injected memory leak was diagnosed as `oom` (confidence 0.92) while the
-> orchestrator was killed mid-investigation and resumed without duplicate steps
-> ([raw result](docs/acceptance/phase3-20261128T160752Z.json)). **Phase 4a** adds the approval
-> policy and the deterministic executor (proposal → human approval → dry run → apply → verify →
-> rollback), tested end to end against a fake cluster; the console (4b) is next.
+> workflow, approval policy, deterministic executor), `rca-agent` (LangGraph over MCP, served over
+> A2A) and the `console` (live incidents, step timeline, approvals) are in place. In the Phase 4
+> acceptance run an injected memory leak was diagnosed as `oom`, the orchestrator was killed while
+> the proposal waited for approval, Approve was clicked in the console, and the executor dry-ran,
+> applied and verified the change → Resolved, using 3,744 LLM tokens
+> ([raw result](docs/acceptance/phase4-20261130T191549Z.json)). Honest caveat: in that run shopflow
+> was OOM-restarted before the patch landed, and in the lite profile a restart clears the fault, so
+> it shows the loop, not that the patch fixed the leak. A first run was stopped by the executor's
+> dry run ([raw result](docs/acceptance/phase4-20261130T190358Z.json)).
 > Progress and next steps: [Phases.md](Phases.md).
 
 ```mermaid
@@ -56,12 +59,12 @@ make smoke      # verifies every component (including that Loki really ingests l
 make demo-phase1  # inject a bug -> watch the alert fire -> find the slow trace in Tempo
 make demo-phase2  # an MCP client calls all 18 mcp-tools tools against the live stack
 make demo-phase3  # memory leak -> alert -> rca-agent Diagnosis; orchestrator killed mid-run resumes (needs an LLM key)
-make demo-phase4  # memory leak -> proposal -> orchestrator killed while awaiting approval -> approve -> fix -> verified (asks before using the LLM)
-make decide ID=inc-... DECISION=approved   # approve/reject a proposal from the CLI (the console does this in 4b)
+make demo-phase4  # memory leak -> proposal -> orchestrator killed while awaiting approval -> approve in the console -> fix -> verified (asks before using the LLM; MANUAL=1 to click Approve yourself)
+make decide ID=inc-... DECISION=approved   # approve/reject from the CLI instead of the console
 make incidents    # list incidents from the orchestrator API
 ```
 
-Grafana :3000 · Prometheus :9090 · Tempo :3200 · Alertmanager :9093 · LiteLLM :4000 · Apicurio :8081 · shopflow :8090 · mcp-tools :8003/mcp · rca-agent :8001 · orchestrator :8080
+Grafana :3000 · Prometheus :9090 · Tempo :3200 · Alertmanager :9093 · LiteLLM :4000 · Apicurio :8081 · shopflow :8090 · mcp-tools :8003/mcp · rca-agent :8001 · orchestrator :8080 · **console :3001**
 
 ### The demo target: shopflow
 
@@ -114,6 +117,17 @@ In the lite profile the orchestrator never holds the Docker socket. It talks to 
 [socket proxy](deploy/compose/compose.yaml) that allows only *inspect / restart / update* of the
 shopflow container, only from the orchestrator, on an internal network. On kind (Phase 8) the same
 adapter interface is backed by a namespace-scoped Kubernetes role.
+
+### The human in the loop: console
+
+[`services/console`](services/console) (Next.js App Router, Tailwind, shadcn-style components) at
+`http://localhost:3001` has three screens. **Incidents** is a live list. **Incident detail** shows
+the state rail, a step timeline streamed over SSE from Kafka (coloured by service: .NET, Python,
+Node), the diagnosis and evidence, the proposal card with **Approve / Reject**, the action result,
+the audit trail and a "View trace" link into Tempo. **Benchmarks** shows committed eval results
+(empty until Phase 9). The BFF writes the audit row and the `ApprovalDecision` outbox row in one
+Postgres transaction, so a decision is never published without its audit entry. A Playwright smoke
+test covers all three screens; the Phase 4 demo uses Playwright to click Approve.
 
 ### The investigator: rca-agent
 

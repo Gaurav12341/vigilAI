@@ -1,0 +1,205 @@
+{
+  "phase": 4,
+  "incidentId": "inc-01a22dda4157724490ac",
+  "traceId": "0387b3f4a1d77635c00cd588b5f35b9d",
+  "finalState": "Failed",
+  "killedAt": "2026-11-30T19:06:53Z",
+  "shopflowStartedAt": {
+    "before": "2026-11-30T19:01:40.891954209Z",
+    "after": "2026-11-30T19:07:16.942829303Z"
+  },
+  "diagnosisCategory": "oom",
+  "proposal": {
+    "proposalId": "inc-01a22dda4157724490ac:p1",
+    "incidentId": "inc-01a22dda4157724490ac",
+    "action": "patch_resources",
+    "params": {
+      "container": "shopflow",
+      "cpuLimit": "500m",
+      "deployment": "shopflow",
+      "namespace": "shopflow",
+      "memoryLimit": "512Mi"
+    },
+    "evidence": [
+      {
+        "tool": "obs.promql_query",
+        "query": "max by (service_instance_id) (dotnet_process_memory_working_set_bytes{job=\"shopflow/shopflow\"})",
+        "finding": "instance b6e9169d-8ee9-4fb6-944c-ed1228622f6e uses 411734016 bytes"
+      },
+      {
+        "tool": "obs.promql_query",
+        "query": "max by (service_instance_id) (max_over_time(dotnet_process_memory_working_set_bytes{job=\"shopflow/shopflow\"}[30m]))",
+        "finding": "peak usage 411734016 bytes on same instance"
+      }
+    ],
+    "risk": "medium",
+    "blastRadius": "deployment shopflow/shopflow, container shopflow: limits change (memoryLimit=512Mi, cpuLimit=500m); pods may restart (lite profile: one container, brief downtime while it restarts)",
+    "rollbackPlan": "Restore the memory/CPU limits recorded before the change.",
+    "verification": {
+      "description": "shopflow working set stays below 250 MiB (the ShopflowMemoryHigh threshold) for 2 minutes after the action",
+      "promql": "max(max_over_time(dotnet_process_memory_working_set_bytes{job=\"shopflow/shopflow\"}[{window}s]))",
+      "comparator": "lt",
+      "threshold": 262144000,
+      "windowSeconds": 120
+    }
+  },
+  "decision": {
+    "decision": "approved",
+    "by": "demo-operator",
+    "reason": "demo-phase4: approved in the console",
+    "at": "2026-11-30T19:08:56.425+00:00"
+  },
+  "action": {
+    "phase": "failed",
+    "appliedAt": null,
+    "result": {
+      "proposalId": "inc-01a22dda4157724490ac:p1",
+      "status": "dry_run_failed",
+      "verification": {
+        "passed": false,
+        "detail": "dry run failed: the container has no CPU limit, so a \u00b150% change is undefined"
+      },
+      "rolledBack": false
+    }
+  },
+  "transitions": [
+    {
+      "seq": 1,
+      "fromState": null,
+      "toState": "Detected",
+      "reason": "signal sig-ea060b87fe7bda6daab8",
+      "at": "2026-11-30T19:06:48.025699+00:00"
+    },
+    {
+      "seq": 2,
+      "fromState": "Detected",
+      "toState": "Triaging",
+      "reason": "triage started",
+      "at": "2026-11-30T19:06:48.047387+00:00"
+    },
+    {
+      "seq": 3,
+      "fromState": "Triaging",
+      "toState": "Investigating",
+      "reason": "routed to rca-agent",
+      "at": "2026-11-30T19:06:48.054383+00:00"
+    },
+    {
+      "seq": 4,
+      "fromState": "Investigating",
+      "toState": "Proposed",
+      "reason": "oom (0.86)",
+      "at": "2026-11-30T19:06:51.479123+00:00"
+    },
+    {
+      "seq": 5,
+      "fromState": "Proposed",
+      "toState": "AwaitingApproval",
+      "reason": "waiting for a human decision",
+      "at": "2026-11-30T19:06:51.546592+00:00"
+    },
+    {
+      "seq": 6,
+      "fromState": "AwaitingApproval",
+      "toState": "Executing",
+      "reason": "approved by demo-operator",
+      "at": "2026-11-30T19:08:57.835797+00:00"
+    },
+    {
+      "seq": 7,
+      "fromState": "Executing",
+      "toState": "Failed",
+      "reason": "dry run failed: the container has no CPU limit, so a \u00b150% change is undefined",
+      "at": "2026-11-30T19:08:58.320796+00:00"
+    }
+  ],
+  "llmTokensUsed": 2850,
+  "kafkaEvents": [
+    "vigil.proposals.v1\tce_specversion:1.0,ce_id:inc-01a22dda4157724490ac:p1:proposal,ce_source:/vigil/orchestrator,ce_type:dev.vigil.remediation-proposal.v1,ce_time:2026-11-30T19:06:51.5099760Z,content-type:application/json,ce_subject:inc-01a22dda4157724490ac,traceparent:00-0387b3f4a1d77635c00cd588b5f35b9d-f2a7003364cbe2d4-01\t{\"proposalId\":\"inc-01a22dda4157724490ac:p1\",\"incidentId\":\"inc-01a22dda4157724490ac\",\"action\":\"patch_resources\",\"params\":{\"container\":\"shopflow\",\"cpuLimit\":\"500m\",\"deployment\":\"shopflow\",\"namespace\":\"shopflow\",\"memoryLimit\":\"512Mi\"},\"evidence\":[{\"tool\":\"obs.promql_query\",\"query\":\"max by (service_instance_id) (dotnet_process_memory_working_set_bytes{job=\\u0022shopflow/shopflow\\u0022})\",\"finding\":\"instance b6e9169d-8ee9-4fb6-944c-ed1228622f6e uses 411734016 bytes\"},{\"tool\":\"obs.promql_query\",\"query\":\"max by (service_instance_id) (max_over_time(dotnet_process_memory_working_set_bytes{job=\\u0022shopflow/shopflow\\u0022}[30m]))\",\"finding\":\"peak usage 411734016 bytes on same instance\"}],\"risk\":\"medium\",\"blastRadius\":\"deployment shopflow/shopflow, container shopflow: limits change (memoryLimit=512Mi, cpuLimit=500m); pods may restart (lite profile: one container, brief downtime while it restarts)\",\"rollbackPlan\":\"Restore the memory/CPU limits recorded before the change.\",\"verification\":{\"description\":\"shopflow working set stays below 250 MiB (the ShopflowMemoryHigh threshold) for 2 minutes after the action\",\"promql\":\"max(max_over_time(dotnet_process_memory_working_set_bytes{job=\\u0022shopflow/shopflow\\u0022}[{window}s]))\",\"comparator\":\"lt\",\"threshold\":262144000,\"windowSeconds\":120}}",
+    "vigil.decisions.v1\tce_specversion:1.0,ce_id:a4541630-9cf4-4821-a5c1-7fd515210d00,ce_source:/vigil/console,ce_type:dev.vigil.approval-decision.v1,ce_time:2026-11-30T19:08:56.933Z,content-type:application/json\t{\"proposalId\":\"inc-01a22dda4157724490ac:p1\",\"decision\":\"approved\",\"by\":\"demo-operator\",\"reason\":\"demo-phase4: approved in the console\",\"at\":\"2026-11-30T19:08:56.425Z\"}",
+    "vigil.actions.v1\tce_specversion:1.0,ce_id:inc-01a22dda4157724490ac:p1:action-result,ce_source:/vigil/orchestrator,ce_type:dev.vigil.action-result.v1,ce_time:2026-11-30T19:08:58.2781080Z,content-type:application/json,ce_subject:inc-01a22dda4157724490ac:p1,traceparent:00-0387b3f4a1d77635c00cd588b5f35b9d-5127c9699821aef0-01\t{\"proposalId\":\"inc-01a22dda4157724490ac:p1\",\"status\":\"dry_run_failed\",\"verification\":{\"passed\":false,\"detail\":\"dry run failed: the container has no CPU limit, so a \\u00B150% change is undefined\"},\"rolledBack\":false}"
+  ],
+  "audit": [
+    {
+      "id": 1,
+      "at": "2026-11-30T19:06:51.509976+00:00",
+      "actor": "orchestrator",
+      "proposalId": "inc-01a22dda4157724490ac:p1",
+      "event": "proposal.created",
+      "detail": {
+        "risk": "medium",
+        "action": "patch_resources",
+        "params": {
+          "cpuLimit": "500m",
+          "container": "shopflow",
+          "namespace": "shopflow",
+          "deployment": "shopflow",
+          "memoryLimit": "512Mi"
+        }
+      }
+    },
+    {
+      "id": 3,
+      "at": "2026-11-30T19:08:56.488668+00:00",
+      "actor": "demo-operator",
+      "proposalId": "inc-01a22dda4157724490ac:p1",
+      "event": "console.approved",
+      "detail": {
+        "ceId": "a4541630-9cf4-4821-a5c1-7fd515210d00",
+        "reason": "demo-phase4: approved in the console"
+      }
+    },
+    {
+      "id": 4,
+      "at": "2026-11-30T19:08:57.156658+00:00",
+      "actor": "demo-operator",
+      "proposalId": "inc-01a22dda4157724490ac:p1",
+      "event": "decision.approved",
+      "detail": {
+        "ceId": "a4541630-9cf4-4821-a5c1-7fd515210d00",
+        "reason": "demo-phase4: approved in the console"
+      }
+    },
+    {
+      "id": 5,
+      "at": "2026-11-30T19:08:58.147533+00:00",
+      "actor": "orchestrator",
+      "proposalId": "inc-01a22dda4157724490ac:p1",
+      "event": "executor.started",
+      "detail": {
+        "target": "vigil-shopflow-1",
+        "running": true,
+        "nanoCpus": 0,
+        "replicas": 1,
+        "startedAt": "2026-11-30T19:07:16.942829303Z",
+        "memoryBytes": 402653184
+      }
+    },
+    {
+      "id": 6,
+      "at": "2026-11-30T19:08:58.278108+00:00",
+      "actor": "orchestrator",
+      "proposalId": "inc-01a22dda4157724490ac:p1",
+      "event": "executor.result",
+      "detail": {
+        "detail": "dry run failed: the container has no CPU limit, so a \u00b150% change is undefined",
+        "passed": false,
+        "status": "dry_run_failed",
+        "rolledBack": false
+      }
+    }
+  ],
+  "checks": {
+    "reached_awaiting_approval": true,
+    "no_repeated_transitions": true,
+    "pending_approval_survived_kill": true,
+    "decision_recorded": true,
+    "decided_in_console": true,
+    "proposal_published_once": true,
+    "executor_finished": true,
+    "action_result_published_once": true,
+    "outcome_consistent": true,
+    "rolled_back_if_failed": false
+  },
+  "passed": false
+}

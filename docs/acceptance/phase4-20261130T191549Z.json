@@ -1,0 +1,250 @@
+{
+  "phase": 4,
+  "incidentId": "inc-01a22de4c84a7ad9b07e",
+  "traceId": "83db4e2c7795b78d637da9fafc254bf0",
+  "finalState": "Resolved",
+  "killedAt": "2026-11-30T19:18:26Z",
+  "shopflowStartedAt": {
+    "before": "2026-11-30T19:15:21.781429529Z",
+    "after": "2026-11-30T19:19:15.620389095Z"
+  },
+  "diagnosisCategory": "oom",
+  "proposal": {
+    "proposalId": "inc-01a22de4c84a7ad9b07e:p1",
+    "incidentId": "inc-01a22de4c84a7ad9b07e",
+    "action": "patch_resources",
+    "params": {
+      "container": "shopflow",
+      "deployment": "shopflow",
+      "namespace": "shopflow",
+      "memoryLimit": "576Mi"
+    },
+    "evidence": [
+      {
+        "tool": "obs.promql_query",
+        "query": "max by (service_instance_id) (max_over_time(dotnet_process_memory_working_set_bytes{job=\"shopflow/shopflow\"}[30m]))",
+        "finding": "4 distinct instances in 30m; instance b6e9169d peaked at 411MB (above 384MiB limit) indicating OOM kill; current instance 7f3feb4a at 373MB approaching limit"
+      },
+      {
+        "tool": "obs.promql_query",
+        "query": "max by (service_instance_id) (dotnet_process_memory_working_set_bytes{job=\"shopflow/shopflow\"})",
+        "finding": "Only 2 of 4 instances still alive, confirming 2 restarts in 30m"
+      },
+      {
+        "tool": "obs.promql_query",
+        "query": "sum by (http_route) (rate(http_server_request_duration_seconds_count{job=\"shopflow/shopflow\",http_response_status_code=~\"5..\"}[5m]))",
+        "finding": "Zero 5xx errors \u2014 service is healthy when alive, ruling out crashloop or config issues"
+      }
+    ],
+    "risk": "medium",
+    "blastRadius": "deployment shopflow/shopflow, container shopflow: limits change (memoryLimit=576Mi); pods may restart (lite profile: one container, brief downtime while it restarts)",
+    "rollbackPlan": "Restore the memory/CPU limits recorded before the change.",
+    "verification": {
+      "description": "shopflow working set stays below 250 MiB (the ShopflowMemoryHigh threshold) for 2 minutes after the action",
+      "promql": "max(max_over_time(dotnet_process_memory_working_set_bytes{job=\"shopflow/shopflow\"}[{window}s]))",
+      "comparator": "lt",
+      "threshold": 262144000,
+      "windowSeconds": 120
+    }
+  },
+  "decision": {
+    "decision": "approved",
+    "by": "demo-operator",
+    "reason": "demo-phase4: approved in the console",
+    "at": "2026-11-30T19:19:47.829+00:00"
+  },
+  "action": {
+    "phase": "verified",
+    "appliedAt": "2026-11-30T19:19:51.952552+00:00",
+    "result": {
+      "proposalId": "inc-01a22de4c84a7ad9b07e:p1",
+      "status": "succeeded",
+      "verification": {
+        "passed": true,
+        "observed": 151748608,
+        "detail": "shopflow working set stays below 250 MiB (the ShopflowMemoryHigh threshold) for 2 minutes after the action: observed 1.51749E+08 lt 2.62144E+08 over 120s"
+      },
+      "rolledBack": false
+    }
+  },
+  "transitions": [
+    {
+      "seq": 1,
+      "fromState": null,
+      "toState": "Detected",
+      "reason": "signal sig-46d2548e0af663361319",
+      "at": "2026-11-30T19:18:17.93301+00:00"
+    },
+    {
+      "seq": 2,
+      "fromState": "Detected",
+      "toState": "Triaging",
+      "reason": "triage started",
+      "at": "2026-11-30T19:18:17.970608+00:00"
+    },
+    {
+      "seq": 3,
+      "fromState": "Triaging",
+      "toState": "Investigating",
+      "reason": "routed to rca-agent",
+      "at": "2026-11-30T19:18:17.981668+00:00"
+    },
+    {
+      "seq": 4,
+      "fromState": "Investigating",
+      "toState": "Proposed",
+      "reason": "oom (0.95)",
+      "at": "2026-11-30T19:18:24.539661+00:00"
+    },
+    {
+      "seq": 5,
+      "fromState": "Proposed",
+      "toState": "AwaitingApproval",
+      "reason": "waiting for a human decision",
+      "at": "2026-11-30T19:18:24.6027+00:00"
+    },
+    {
+      "seq": 6,
+      "fromState": "AwaitingApproval",
+      "toState": "Executing",
+      "reason": "approved by demo-operator",
+      "at": "2026-11-30T19:19:49.644895+00:00"
+    },
+    {
+      "seq": 7,
+      "fromState": "Executing",
+      "toState": "Verifying",
+      "reason": "applied patch_resources",
+      "at": "2026-11-30T19:19:52.068592+00:00"
+    },
+    {
+      "seq": 8,
+      "fromState": "Verifying",
+      "toState": "Resolved",
+      "reason": "shopflow working set stays below 250 MiB (the ShopflowMemoryHigh threshold) for 2 minutes after the action: observed 1.51749E+08 lt 2.62144E+08 over 120s",
+      "at": "2026-11-30T19:22:07.058711+00:00"
+    }
+  ],
+  "llmTokensUsed": 3744,
+  "kafkaEvents": [
+    "vigil.proposals.v1\tce_specversion:1.0,ce_id:inc-01a22de4c84a7ad9b07e:p1:proposal,ce_source:/vigil/orchestrator,ce_type:dev.vigil.remediation-proposal.v1,ce_time:2026-11-30T19:18:24.5755630Z,content-type:application/json,ce_subject:inc-01a22de4c84a7ad9b07e,traceparent:00-83db4e2c7795b78d637da9fafc254bf0-8be10828d43c5856-01\t{\"proposalId\":\"inc-01a22de4c84a7ad9b07e:p1\",\"incidentId\":\"inc-01a22de4c84a7ad9b07e\",\"action\":\"patch_resources\",\"params\":{\"container\":\"shopflow\",\"deployment\":\"shopflow\",\"namespace\":\"shopflow\",\"memoryLimit\":\"576Mi\"},\"evidence\":[{\"tool\":\"obs.promql_query\",\"query\":\"max by (service_instance_id) (max_over_time(dotnet_process_memory_working_set_bytes{job=\\u0022shopflow/shopflow\\u0022}[30m]))\",\"finding\":\"4 distinct instances in 30m; instance b6e9169d peaked at 411MB (above 384MiB limit) indicating OOM kill; current instance 7f3feb4a at 373MB approaching limit\"},{\"tool\":\"obs.promql_query\",\"query\":\"max by (service_instance_id) (dotnet_process_memory_working_set_bytes{job=\\u0022shopflow/shopflow\\u0022})\",\"finding\":\"Only 2 of 4 instances still alive, confirming 2 restarts in 30m\"},{\"tool\":\"obs.promql_query\",\"query\":\"sum by (http_route) (rate(http_server_request_duration_seconds_count{job=\\u0022shopflow/shopflow\\u0022,http_response_status_code=~\\u00225..\\u0022}[5m]))\",\"finding\":\"Zero 5xx errors \\u2014 service is healthy when alive, ruling out crashloop or config issues\"}],\"risk\":\"medium\",\"blastRadius\":\"deployment shopflow/shopflow, container shopflow: limits change (memoryLimit=576Mi); pods may restart (lite profile: one container, brief downtime while it restarts)\",\"rollbackPlan\":\"Restore the memory/CPU limits recorded before the change.\",\"verification\":{\"description\":\"shopflow working set stays below 250 MiB (the ShopflowMemoryHigh threshold) for 2 minutes after the action\",\"promql\":\"max(max_over_time(dotnet_process_memory_working_set_bytes{job=\\u0022shopflow/shopflow\\u0022}[{window}s]))\",\"comparator\":\"lt\",\"threshold\":262144000,\"windowSeconds\":120}}",
+    "vigil.decisions.v1\tce_specversion:1.0,ce_id:44881862-d32a-44f5-9fe0-28d920bf1161,ce_source:/vigil/console,ce_type:dev.vigil.approval-decision.v1,ce_time:2026-11-30T19:19:48.672Z,content-type:application/json\t{\"proposalId\":\"inc-01a22de4c84a7ad9b07e:p1\",\"decision\":\"approved\",\"by\":\"demo-operator\",\"reason\":\"demo-phase4: approved in the console\",\"at\":\"2026-11-30T19:19:47.829Z\"}",
+    "vigil.actions.v1\tce_specversion:1.0,ce_id:inc-01a22de4c84a7ad9b07e:p1:action-result,ce_source:/vigil/orchestrator,ce_type:dev.vigil.action-result.v1,ce_time:2026-11-30T19:22:07.0482550Z,content-type:application/json,ce_subject:inc-01a22de4c84a7ad9b07e:p1,traceparent:00-83db4e2c7795b78d637da9fafc254bf0-0f47624e7fcf9609-01\t{\"proposalId\":\"inc-01a22de4c84a7ad9b07e:p1\",\"status\":\"succeeded\",\"verification\":{\"passed\":true,\"observed\":151748608,\"detail\":\"shopflow working set stays below 250 MiB (the ShopflowMemoryHigh threshold) for 2 minutes after the action: observed 1.51749E\\u002B08 lt 2.62144E\\u002B08 over 120s\"},\"rolledBack\":false}"
+  ],
+  "audit": [
+    {
+      "id": 7,
+      "at": "2026-11-30T19:18:24.575563+00:00",
+      "actor": "orchestrator",
+      "proposalId": "inc-01a22de4c84a7ad9b07e:p1",
+      "event": "proposal.created",
+      "detail": {
+        "risk": "medium",
+        "action": "patch_resources",
+        "params": {
+          "container": "shopflow",
+          "namespace": "shopflow",
+          "deployment": "shopflow",
+          "memoryLimit": "576Mi"
+        }
+      }
+    },
+    {
+      "id": 8,
+      "at": "2026-11-30T19:19:47.848572+00:00",
+      "actor": "demo-operator",
+      "proposalId": "inc-01a22de4c84a7ad9b07e:p1",
+      "event": "console.approved",
+      "detail": {
+        "ceId": "44881862-d32a-44f5-9fe0-28d920bf1161",
+        "reason": "demo-phase4: approved in the console"
+      }
+    },
+    {
+      "id": 9,
+      "at": "2026-11-30T19:19:49.041062+00:00",
+      "actor": "demo-operator",
+      "proposalId": "inc-01a22de4c84a7ad9b07e:p1",
+      "event": "decision.approved",
+      "detail": {
+        "ceId": "44881862-d32a-44f5-9fe0-28d920bf1161",
+        "reason": "demo-phase4: approved in the console"
+      }
+    },
+    {
+      "id": 10,
+      "at": "2026-11-30T19:19:51.031229+00:00",
+      "actor": "orchestrator",
+      "proposalId": "inc-01a22de4c84a7ad9b07e:p1",
+      "event": "executor.started",
+      "detail": {
+        "target": "vigil-shopflow-1",
+        "running": true,
+        "nanoCpus": 1000000000,
+        "replicas": 1,
+        "startedAt": "2026-11-30T19:19:15.620389095Z",
+        "memoryBytes": 402653184
+      }
+    },
+    {
+      "id": 11,
+      "at": "2026-11-30T19:19:51.167528+00:00",
+      "actor": "orchestrator",
+      "proposalId": "inc-01a22de4c84a7ad9b07e:p1",
+      "event": "executor.dry_run_ok",
+      "detail": {
+        "adapter": "docker"
+      }
+    },
+    {
+      "id": 12,
+      "at": "2026-11-30T19:19:51.241962+00:00",
+      "actor": "orchestrator",
+      "proposalId": "inc-01a22de4c84a7ad9b07e:p1",
+      "event": "executor.applying",
+      "detail": {
+        "params": {
+          "container": "shopflow",
+          "namespace": "shopflow",
+          "deployment": "shopflow",
+          "memoryLimit": "576Mi"
+        }
+      }
+    },
+    {
+      "id": 13,
+      "at": "2026-11-30T19:19:51.952552+00:00",
+      "actor": "orchestrator",
+      "proposalId": "inc-01a22de4c84a7ad9b07e:p1",
+      "event": "executor.applied",
+      "detail": {}
+    },
+    {
+      "id": 14,
+      "at": "2026-11-30T19:22:07.048255+00:00",
+      "actor": "orchestrator",
+      "proposalId": "inc-01a22de4c84a7ad9b07e:p1",
+      "event": "executor.result",
+      "detail": {
+        "detail": "shopflow working set stays below 250 MiB (the ShopflowMemoryHigh threshold) for 2 minutes after the action: observed 1.51749E+08 lt 2.62144E+08 over 120s",
+        "passed": true,
+        "status": "succeeded",
+        "rolledBack": false
+      }
+    }
+  ],
+  "checks": {
+    "reached_awaiting_approval": true,
+    "no_repeated_transitions": true,
+    "pending_approval_survived_kill": true,
+    "decision_recorded": true,
+    "decided_in_console": true,
+    "proposal_published_once": true,
+    "executor_finished": true,
+    "action_result_published_once": true,
+    "outcome_consistent": true,
+    "rolled_back_if_failed": true,
+    "resolved": true
+  },
+  "passed": true
+}

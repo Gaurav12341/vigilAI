@@ -3,7 +3,8 @@
 #   1. shopflow memory_leak + traffic → ShopflowMemoryHigh → incident → rca-agent Diagnosis
 #   2. orchestrator builds a RemediationProposal and waits for approval (AwaitingApproval)
 #   3. the orchestrator is SIGKILLed while the approval is pending and started again
-#   4. a human approves (an ApprovalDecision CloudEvent on vigil.decisions.v1, as the console sends)
+#   4. a human approves in the console (Playwright clicks Approve, or you do with MANUAL=1; the BFF publishes the
+#      ApprovalDecision on vigil.decisions.v1 through its outbox)
 #   5. the deterministic executor dry-runs, applies through the Docker socket proxy, verifies with
 #      the proposal's PromQL check, and rolls back if verification fails → Resolved | Failed
 # Uses the real LLM for one investigation (asks first; YES=1 skips the prompt).
@@ -114,8 +115,21 @@ sleep 10
 log "orchestrator back; incident still AwaitingApproval"
 
 # ------------------------------------------------------------------ human decision → executor
-log "publishing the decision: $DECISION"
-scripts/decide.sh "$INCIDENT" "$DECISION" "demo:operator" "demo-phase4 approval"
+curl -fsS http://127.0.0.1:3001/health/ready >/dev/null || die "console not ready (make up)"
+if [[ "${MANUAL:-}" == 1 ]]; then
+  log "MANUAL=1: open http://localhost:3001/incidents/$INCIDENT and click Approve or Reject (waiting ≤ 30 min)"
+  for _ in $(seq 1 900); do
+    DECISION=$(api "/incidents/$INCIDENT" | json "(d.get('decision') or {}).get('decision') or ''")
+    [[ -n "$DECISION" ]] && break
+    sleep 2
+  done
+  [[ -n "$DECISION" ]] || die "no decision within 30 minutes"
+  log "decision received in the console: $DECISION"
+else
+  log "deciding in the console via Playwright: $DECISION"
+  INCIDENT_ID="$INCIDENT" DECISION="$DECISION" npm run --silent e2e -w @vigil/console -- e2e/approve.spec.ts \
+    || die "the console approval step failed (see test-results/ in services/console)"
+fi
 log "waiting for the executor (dry run, apply, verify window ~2.5 min)"
 for _ in $(seq 1 240); do
   state=$(state_of "$INCIDENT")
@@ -135,9 +149,9 @@ done)
 WORK=$(mktemp -d)
 echo "$DETAIL" > "$WORK/detail.json"
 echo "$KAFKA" > "$WORK/kafka.txt"
-python3 - "$OUT" "$KILLED_AT" "$STARTED_BEFORE" "$STARTED_AFTER" "$DECISION" "$WORK" <<'PY'
+python3 - "$OUT" "$KILLED_AT" "$STARTED_BEFORE" "$STARTED_AFTER" "$DECISION" "$WORK" "${MANUAL:-0}" <<'PY'
 import json, sys
-out, killed_at, before, after, decision, work = sys.argv[1:7]
+out, killed_at, before, after, decision, work, manual = sys.argv[1:8]
 d = json.load(open(f"{work}/detail.json"))
 kafka = [line for line in open(f"{work}/kafka.txt").read().splitlines() if line.strip()]
 states = [t["toState"] for t in d["transitions"]]
@@ -148,6 +162,7 @@ checks = {
     "no_repeated_transitions": len(states) == len(set(states)),
     "pending_approval_survived_kill": "AwaitingApproval" in states and states.index("AwaitingApproval") < len(states) - 1,
     "decision_recorded": (d.get("decision") or {}).get("decision") == decision,
+    "decided_in_console": any(a["event"] == f"console.{decision}" and (manual == "1" or a["actor"] == "demo-operator") for a in d.get("audit") or []),
     "proposal_published_once": sum(1 for k in kafka if k.startswith("vigil.proposals.v1")) == 1,
 }
 final = d["incident"]["state"]
@@ -155,7 +170,10 @@ if decision == "approved":
     checks["executor_finished"] = final in ("Resolved", "Failed")
     checks["action_result_published_once"] = sum(1 for k in kafka if k.startswith("vigil.actions.v1")) == 1
     checks["outcome_consistent"] = (final == "Resolved") == (result.get("status") == "succeeded")
-    checks["rolled_back_if_failed"] = final == "Resolved" or result.get("rolledBack") or "not reversible" in result.get("verification", {}).get("detail", "")
+    # Nothing to roll back when the dry run refused the change (it was never applied).
+    checks["rolled_back_if_failed"] = bool(final == "Resolved" or result.get("rolledBack") or result.get("status") == "dry_run_failed"
+                                           or "not reversible" in result.get("verification", {}).get("detail", ""))
+    checks["resolved"] = final == "Resolved"
     if d["proposal"]["action"] == "restart_deployment":
         checks["container_really_restarted"] = before != after
 else:

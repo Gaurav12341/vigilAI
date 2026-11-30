@@ -1,10 +1,17 @@
-export default function Home() {
-  return (
-    <main className="mx-auto max-w-3xl px-6 py-16">
-      <h1 className="text-2xl font-semibold tracking-tight">Vigil</h1>
-      <p className="mt-2 text-zinc-400">
-        Console skeleton. Incidents, incident detail and benchmarks arrive in Phases 4 and 7.
-      </p>
-    </main>
-  );
+import { IncidentList } from "@/components/incident-list";
+import { listIncidents } from "@/lib/server/orchestrator";
+import type { IncidentSummary } from "@/lib/api-types";
+
+export const dynamic = "force-dynamic";
+export const metadata = { title: "Incidents" };
+
+export default async function IncidentsPage() {
+  let incidents: IncidentSummary[] = [];
+  let error: string | null = null;
+  try {
+    incidents = await listIncidents();
+  } catch (err) {
+    error = `The orchestrator is not reachable (${String(err)}).`;
+  }
+  return <IncidentList initial={incidents} initialError={error} />;
 }
