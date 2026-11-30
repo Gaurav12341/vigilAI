@@ -73,6 +73,9 @@ Environment quirks, framework gotchas and LLM-provider findings collected while 
   - ESLint must ignore `.claude/**` (installed UI skills ship their own JS).
   - Disk: image builds fill the 32 GB Codespace disk; `docker builder prune -af` and removing
     dangling volumes brought it from 96% to 85%. `make smoke` warns at 90%.
+    `make up` rebuilds every image; on the 32 GB disk that can reach 100%. If the images already exist,
+    start them without a rebuild: `DOCKER_GID=$(stat -c %g /var/run/docker.sock) docker compose -f
+    deploy/compose/compose.yaml --env-file .env up -d --wait`, and prune the build cache after builds.
 
 ## LLM providers (measured 2026-11-28)
 

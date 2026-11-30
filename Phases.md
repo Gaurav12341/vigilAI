@@ -13,7 +13,7 @@ _Last updated: 2026-11-30, end of Phase 4 (policy, deterministic executor, conso
 | **Done** | Phases 0–4 ✅. Phase 4 acceptance: [phase4-20261130T191549Z.json](docs/acceptance/phase4-20261130T191549Z.json) (11/11 checks, Resolved, 3,744 tokens; see the lite caveat below). Earlier run [phase4-20261130T190358Z.json](docs/acceptance/phase4-20261130T190358Z.json) failed its dry run (no CPU limit on shopflow, fixed) |
 | **Next** | **Phase 5: dlq-agent (.NET) + replay ledger** (DLQ scenarios with 0 duplicate replays) |
 | **Plan changes (owner, 2026-11-28)** | Argo CD, Strimzi and Chaos Mesh dropped; the kind profile is minimal (Phase 8); console polish merged into Phase 4 (Phase 7 gone); real-LLM evals budgeted to ~10 investigations on Groq (CLAUDE.md §9) |
-| **LLM** | Groq free tier only for evals (~200K tokens/day, 8K/min). rca-agent now runs a no-LLM baseline evidence pack and prompt-cache-friendly prompts; tokens per investigation measured **2,850 and 3,744** in the two Phase 4 runs (n=2; was ~42K before the cuts). Ask the owner before any real-LLM run |
+| **LLM** | Groq free tier only for evals (~200K tokens/day, 8K/min). rca-agent now runs a no-LLM baseline evidence pack and prompt-cache-friendly prompts; tokens per investigation measured **2,850 and 3,744** in the two Phase 4 demo runs, plus an unplanned `ShopflowHighLatency` investigation during run 1 that used **18,061** (n=3; was ~42K before the cuts). Any alert starts an investigation while the stack is up: `make down` when idle. That latency incident (`inc-01a22dd94dad7de98664`) is still AwaitingApproval for the owner to try in the console. Ask the owner before any real-LLM run |
 
 ### Resume
 
