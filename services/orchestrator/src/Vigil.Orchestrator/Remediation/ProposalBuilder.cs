@@ -18,6 +18,14 @@ public static class ProposalBuilder
     /// <summary>Returns null and an error if the diagnosis proposes an action the executor would refuse.</summary>
     public static RemediationProposal? Build(string incidentId, Diagnosis diagnosis, string environment, out ValidatedAction? action, out string? error)
     {
+        ArgumentNullException.ThrowIfNull(diagnosis);
+        if (diagnosis.ProposedAction.Action == ActionType.ReplayDlq)
+        {
+            action = null;
+            error = "replay_dlq is proposed by the DLQ skill from validated fixes, not from an RCA diagnosis";
+            return null;
+        }
+
         action = ActionCatalog.Validate(diagnosis.ProposedAction.Action, diagnosis.ProposedAction.Params, out error);
         if (action is null)
         {

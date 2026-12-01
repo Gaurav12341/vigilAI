@@ -1,0 +1,9 @@
+{
+  "incidentId": "inc-01a22e0a82fd7613",
+  "stepId": "investigate",
+  "dlqTopic": "shopflow.orders.dlq",
+  "targetTopic": "shopflow.orders.v1",
+  "consumerSchema": { "group": "shopflow", "artifactId": "shopflow.orders.v1" },
+  "sampleSize": 500,
+  "budget": { "maxToolCalls": 6, "maxLlmTokens": 20000, "deadlineSeconds": 300 }
+}

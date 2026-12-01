@@ -3,6 +3,7 @@ using System.Globalization;
 using System.Text.Json;
 using Microsoft.Extensions.Options;
 using Vigil.Contracts;
+using Vigil.Orchestrator.Dlq;
 using Vigil.Orchestrator.Persistence;
 using Vigil.Orchestrator.Remediation;
 using Vigil.Orchestrator.Telemetry;
@@ -22,6 +23,9 @@ public sealed partial class RemediationExecutor(
     IMetricQuery metrics,
     RemediationStore store,
     IncidentStore incidents,
+    DlqStore dlq,
+    IDlqKafka kafka,
+    IConsumerSchemaSource schemas,
     IOptions<OrchestratorOptions> options,
     TimeProvider clock,
     ILogger<RemediationExecutor> logger)
@@ -43,6 +47,11 @@ public sealed partial class RemediationExecutor(
         if (run?.ResultJson is not null)
         {
             return await FinalStateAsync(incidentId, JsonSerializer.Deserialize<ActionResult>(run.ResultJson, Json)!, ct);
+        }
+
+        if (proposal.Action == ActionType.ReplayDlq)
+        {
+            return await ReplayAsync(proposal, run, ct);
         }
 
         // Defense in depth: the proposal was validated when it was built; validate again here.

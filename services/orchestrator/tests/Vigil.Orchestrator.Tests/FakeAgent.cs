@@ -6,7 +6,9 @@ using Vigil.Orchestrator.Agents;
 namespace Vigil.Orchestrator.Tests;
 
 /// <summary>How the fake agent behaves for one incident.</summary>
-public sealed record AgentScript(int Steps = 3, bool NeverFinish = false, bool Fail = false, bool ForgetTasks = false, string? DiagnosisJson = null);
+/// <remarks><see cref="Results"/> replaces the Diagnosis artifact (e.g. dlq-agent's fix-N DlqFix artifacts).</remarks>
+public sealed record AgentScript(int Steps = 3, bool NeverFinish = false, bool Fail = false, bool ForgetTasks = false, string? DiagnosisJson = null,
+    IReadOnlyList<(string ArtifactId, string Json)>? Results = null);
 
 /// <summary>
 /// Scripted A2A agent: each GetTask call advances the task by one step artifact; after
@@ -25,6 +27,9 @@ public sealed class FakeAgent : IAgentClient, IAgentDirectory
     public ConcurrentDictionary<string, int> FindCalls { get; } = new(StringComparer.Ordinal);
 
     public ConcurrentDictionary<string, int> CancelCalls { get; } = new(StringComparer.Ordinal);
+
+    /// <summary>The input of the last task started per incident.</summary>
+    public ConcurrentDictionary<string, JsonElement> Inputs { get; } = new(StringComparer.Ordinal);
 
     public IAgentClient Resolve(string agent) => this;
 
@@ -47,7 +52,12 @@ public sealed class FakeAgent : IAgentClient, IAgentDirectory
             return started;
         }
 
-        var task = new FakeTask(Guid.NewGuid().ToString("N"), contextId, incidentId, _scripts.GetValueOrDefault(incidentId, new AgentScript()));
+        Inputs[incidentId] = input.Clone();
+        // DLQ incidents are opened by the watcher, so tests script them by topic.
+        var script = _scripts.GetValueOrDefault(incidentId)
+            ?? (input.TryGetProperty("dlqTopic", out var topic) ? _scripts.GetValueOrDefault(topic.GetString()!) : null)
+            ?? new AgentScript();
+        var task = new FakeTask(Guid.NewGuid().ToString("N"), contextId, incidentId, script);
         _tasks[task.Id] = task;
         return task.Snapshot();
     }
@@ -144,7 +154,9 @@ public sealed class FakeAgent : IAgentClient, IAgentDirectory
                     else
                     {
                         state = AgentTaskState.Completed;
-                        artifacts.Add(new AgentArtifact("diagnosis", "Diagnosis", Json(Script.DiagnosisJson ?? Diagnosis), new Dictionary<string, JsonElement>()));
+                        artifacts.AddRange(Script.Results is { } results
+                            ? results.Select(r => new AgentArtifact(r.ArtifactId, "DlqFix", Json(r.Json), new Dictionary<string, JsonElement>()))
+                            : [new AgentArtifact("diagnosis", "Diagnosis", Json(Script.DiagnosisJson ?? Diagnosis), new Dictionary<string, JsonElement>())]);
                     }
                 }
 

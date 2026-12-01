@@ -24,12 +24,15 @@ public sealed partial class InvestigateExecutor(
     IncidentStore store,
     IAgentDirectory agents,
     ContractValidator contracts,
+    DlqStore dlq,
     IOptions<OrchestratorOptions> options,
     TimeProvider clock,
     ILogger<InvestigateExecutor> logger) : IncidentExecutorBase<InvestigationRequested>("investigate", store)
 {
     public const string StepId = "investigate";
     private const string DiagnosisArtifact = "diagnosis";
+    private const string StepArtifactPrefix = "step-";
+    private const string FixArtifactPrefix = "fix-";
 
     private static readonly IReadOnlySet<IncidentState> Handles = new HashSet<IncidentState> { IncidentState.Investigating };
     private static readonly JsonSerializerOptions Json = new(JsonSerializerDefaults.Web);
@@ -161,7 +164,13 @@ public sealed partial class InvestigateExecutor(
     private async Task<AgentTaskSnapshot> StartAsync(IAgentClient client, string contextId, IncidentRecord incident, OrchestratorOptions opts, int attempt, CancellationToken ct)
     {
         var remaining = (int)Math.Clamp((incident.DeadlineAt - clock.GetUtcNow()).TotalSeconds, 10, 3600);
-        var request = new InvestigationRequest
+        var budget = new InvestigationBudget
+        {
+            MaxToolCalls = opts.MaxToolCalls,
+            MaxLlmTokens = Math.Max(1000, opts.MaxLlmTokens - incident.LlmTokensUsed),
+            DeadlineSeconds = remaining,
+        };
+        var json = incident.Skill == Skill.Dlq ? await DlqRequestAsync(incident, budget, opts, ct) : contracts.Serialize(new InvestigationRequest
         {
             IncidentId = incident.IncidentId,
             StepId = StepId,
@@ -172,28 +181,44 @@ public sealed partial class InvestigateExecutor(
                 Annotations = new Dictionary<string, string>(incident.Annotations, StringComparer.Ordinal),
                 FirstSeen = incident.FirstSeen,
             },
-            Budget = new InvestigationBudget
-            {
-                MaxToolCalls = opts.MaxToolCalls,
-                MaxLlmTokens = Math.Max(1000, opts.MaxLlmTokens - incident.LlmTokensUsed),
-                DeadlineSeconds = remaining,
-            },
+            Budget = budget,
             Environment = string.Equals(opts.Environment, "full", StringComparison.OrdinalIgnoreCase)
                 ? InvestigationRequestEnvironment.Full
                 : InvestigationRequestEnvironment.Lite,
-        };
-        using var doc = JsonDocument.Parse(contracts.Serialize(request));
+        });
+        using var doc = JsonDocument.Parse(json);
         var task = await client.StartTaskAsync(contextId, $"{contextId}:{attempt}", doc.RootElement.Clone(), ct);
         await Store.UpdateAgentTaskAsync(incident.IncidentId, StepId, task.TaskId, task.State.ToString(), attached: false, ct);
         LogStarted(task.TaskId, incident.IncidentId);
         return task;
     }
 
+    /// <summary>The DLQ request: topic from the incident, target and schema from the orchestrator's allow-list.</summary>
+    private async Task<string> DlqRequestAsync(IncidentRecord incident, InvestigationBudget budget, OrchestratorOptions opts, CancellationToken ct)
+    {
+        if (!opts.DlqTopics.TryGetValue(incident.Kind, out var target))
+        {
+            throw new AgentCallException($"{incident.Kind} is not an allow-listed DLQ topic");
+        }
+
+        var claims = await dlq.ClaimsAsync(incident.SignalId, ct);
+        return contracts.Serialize(new DlqTriageRequest
+        {
+            IncidentId = incident.IncidentId,
+            StepId = StepId,
+            DlqTopic = incident.Kind,
+            TargetTopic = target,
+            ConsumerSchema = new SchemaRef { Group = opts.DlqSchemaGroup, ArtifactId = target },
+            SampleSize = (int)Math.Clamp(claims.Sum(c => c.Count), 1, opts.DlqSampleSize),
+            Budget = budget,
+        });
+    }
+
     private async Task RecordStepsAsync(string incidentId, string agent, string taskPrefix, AgentTaskSnapshot snapshot, CancellationToken ct)
     {
         foreach (var artifact in snapshot.Artifacts)
         {
-            if (artifact.ArtifactId == DiagnosisArtifact || artifact.Data is not { } data)
+            if (!artifact.ArtifactId.StartsWith(StepArtifactPrefix, StringComparison.Ordinal) || artifact.Data is not { } data)
             {
                 continue;
             }
@@ -235,25 +260,57 @@ public sealed partial class InvestigateExecutor(
             return;
         }
 
+        var incident = await LoadAsync(incidentId, ct);
+        var resultJson = incident.Skill == Skill.Dlq ? DlqResult(snapshot, out var problem) : DiagnosisResult(snapshot, out problem);
+        if (resultJson is null)
+        {
+            await EscalateAsync(incidentId, $"{agent} {problem}", context, ct);
+            return;
+        }
+
+        await context.SendMessageAsync(new InvestigationFinished(incidentId, agent, resultJson), cancellationToken: ct);
+    }
+
+    private string? DiagnosisResult(AgentTaskSnapshot snapshot, out string? problem)
+    {
         var result = snapshot.Artifacts.FirstOrDefault(a => a.ArtifactId == DiagnosisArtifact)?.Data;
         if (result is null)
         {
-            await EscalateAsync(incidentId, $"{agent} completed without a diagnosis", context, ct);
-            return;
+            problem = "completed without a diagnosis";
+            return null;
         }
 
-        Diagnosis diagnosis;
         try
         {
-            diagnosis = contracts.Parse<Diagnosis>(result.Value.GetRawText());
+            problem = null;
+            return JsonSerializer.Serialize(contracts.Parse<Diagnosis>(result.Value.GetRawText()), Json);
         }
         catch (ContractViolationException ex)
         {
-            await EscalateAsync(incidentId, $"{agent} returned an invalid Diagnosis: {ex.Message}", context, ct);
-            return;
+            problem = "returned an invalid Diagnosis: " + ex.Message;
+            return null;
+        }
+    }
+
+    /// <summary>Every fix-N artifact must be a valid DlqFix; the result is the JSON array of them.</summary>
+    private string? DlqResult(AgentTaskSnapshot snapshot, out string? problem)
+    {
+        var fixes = new List<DlqFix>();
+        foreach (var artifact in snapshot.Artifacts.Where(a => a.ArtifactId.StartsWith(FixArtifactPrefix, StringComparison.Ordinal)))
+        {
+            try
+            {
+                fixes.Add(contracts.Parse<DlqFix>(artifact.Data?.GetRawText() ?? "null"));
+            }
+            catch (ContractViolationException ex)
+            {
+                problem = $"returned an invalid DlqFix ({artifact.ArtifactId}): {ex.Message}";
+                return null;
+            }
         }
 
-        await context.SendMessageAsync(new InvestigationFinished(incidentId, agent, JsonSerializer.Serialize(diagnosis, Json)), cancellationToken: ct);
+        problem = fixes.Count == 0 ? "found no failure clusters in the dead-letter sample" : null;
+        return fixes.Count == 0 ? null : JsonSerializer.Serialize(fixes, Json);
     }
 
     private string? BudgetExhausted(IncidentRecord incident, OrchestratorOptions opts)

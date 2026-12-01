@@ -60,8 +60,8 @@ public static partial class ActionCatalog
             "Restore the previous value of the key."),
         [ActionType.PauseConsumer] = new(ActionType.PauseConsumer, Risk.Medium, With("consumerGroup"), new HashSet<string>(), Reversible: true,
             "Resume the consumer group."),
-        [ActionType.ReplayDlq] = new(ActionType.ReplayDlq, Risk.Medium, new HashSet<string>(StringComparer.Ordinal) { "topic", "maxMessages" }, new HashSet<string>(), Reversible: false,
-            "Replays are idempotent through the replay ledger; already replayed messages are never sent twice."),
+        [ActionType.ReplayDlq] = new(ActionType.ReplayDlq, Risk.Medium, new HashSet<string>(StringComparer.Ordinal) { "namespace", "topic", "maxMessages", "ranges" }, new HashSet<string>(), Reversible: false,
+            "A replay cannot be taken back. It is idempotent through the replay ledger (each dead-lettered message is replayed at most once, ever), only schema-valid messages are sent, and messages that fail again land back in the DLQ for a human."),
     };
 
     /// <summary>
@@ -75,12 +75,6 @@ public static partial class ActionCatalog
         if (!Specs.TryGetValue(action, out var spec))
         {
             error = $"action {action} is not allow-listed";
-            return null;
-        }
-
-        if (action == ActionType.ReplayDlq)
-        {
-            error = "replay_dlq is executed by the DLQ skill (Phase 5), not from an RCA proposal";
             return null;
         }
 
@@ -105,6 +99,12 @@ public static partial class ActionCatalog
             return null;
         }
 
+        if (action == ActionType.ReplayDlq)
+        {
+            error = CheckReplay(p);
+            return error is null ? new ValidatedAction(action, p["namespace"], p["topic"], p, spec) : null;
+        }
+
         if (!NameRegex().IsMatch(p["deployment"]))
         {
             error = $"invalid deployment name '{p["deployment"]}'";
@@ -120,6 +120,52 @@ public static partial class ActionCatalog
             _ => null,
         };
         return error is null ? new ValidatedAction(action, p["namespace"], p["deployment"], p, spec) : null;
+    }
+
+    /// <summary>Hard cap on one replay_dlq (the executor also applies the configured, smaller bound).</summary>
+    public const int MaxReplayMessages = 10_000;
+
+    private static string? CheckReplay(Dictionary<string, string> p)
+    {
+        if (!TopicRegex().IsMatch(p["topic"]))
+        {
+            return $"invalid topic '{p["topic"]}'";
+        }
+
+        if (!int.TryParse(p["maxMessages"], NumberStyles.None, CultureInfo.InvariantCulture, out var max) || max is < 1 or > MaxReplayMessages)
+        {
+            return $"maxMessages must be an integer in [1, {MaxReplayMessages}]";
+        }
+
+        var ranges = ParseRanges(p["ranges"]);
+        if (ranges is null)
+        {
+            return "ranges must look like 0:120-340[,1:5-9]";
+        }
+
+        return ranges.Sum(r => r.Count) > max ? "ranges cover more than maxMessages" : null;
+    }
+
+    /// <summary>"0:120-340,1:5-9" → offset ranges [from, to) per partition; null if malformed.</summary>
+    public static IReadOnlyList<Dlq.OffsetRange>? ParseRanges(string text)
+    {
+        var list = new List<Dlq.OffsetRange>();
+        foreach (var part in text.Split(',', StringSplitOptions.RemoveEmptyEntries | StringSplitOptions.TrimEntries))
+        {
+            var m = RangeRegex().Match(part);
+            if (!m.Success
+                || !int.TryParse(m.Groups[1].Value, NumberStyles.None, CultureInfo.InvariantCulture, out var partition)
+                || !long.TryParse(m.Groups[2].Value, NumberStyles.None, CultureInfo.InvariantCulture, out var from)
+                || !long.TryParse(m.Groups[3].Value, NumberStyles.None, CultureInfo.InvariantCulture, out var to)
+                || to <= from || list.Any(r => r.Partition == partition))
+            {
+                return null;
+            }
+
+            list.Add(new Dlq.OffsetRange(partition, from, to));
+        }
+
+        return list.Count == 0 ? null : list;
     }
 
     private static string? CheckReplicas(string value) =>
@@ -249,6 +295,21 @@ public static partial class ActionCatalog
         };
     }
 
+    /// <summary>
+    /// replay_dlq succeeded when none of this incident's replayed messages was dead-lettered again
+    /// within the window (shopflow labels re-dead-lettered replays with the incident that replayed
+    /// them) and shopflow is reporting at all. Every replay must also be recorded as delivered
+    /// in the ledger; the executor checks that itself.
+    /// </summary>
+    public static VerificationCheck ReplayVerification(string incidentId) => new()
+    {
+        Description = "no replayed message is dead-lettered again within 2 minutes of the replay",
+        Promql = $"(sum(max_over_time(shopflow_messages_dead_lettered_total{{{Job}, replay_incident=\"{incidentId}\"}}[{{window}}s])) or vector(0)) + (absent(dotnet_process_memory_working_set_bytes{{{Job}}}) * 1000 or vector(0))",
+        Comparator = VerificationCheckComparator.Lt,
+        Threshold = 1,
+        WindowSeconds = 120,
+    };
+
     public static bool Compare(double observed, VerificationCheckComparator comparator, double threshold) => comparator switch
     {
         VerificationCheckComparator.Lt => observed < threshold,
@@ -263,6 +324,12 @@ public static partial class ActionCatalog
 
     [GeneratedRegex("^[a-z0-9]([-a-z0-9]{0,61}[a-z0-9])?$")]
     private static partial Regex NameRegex();
+
+    [GeneratedRegex("^[A-Za-z0-9._-]{1,200}$")]
+    private static partial Regex TopicRegex();
+
+    [GeneratedRegex("^([0-9]{1,4}):([0-9]{1,18})-([0-9]{1,18})$")]
+    private static partial Regex RangeRegex();
 
     [GeneratedRegex("^([0-9]{1,12})(Ki|Mi|Gi)?$")]
     private static partial Regex MemoryRegex();

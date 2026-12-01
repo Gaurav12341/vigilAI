@@ -161,6 +161,37 @@ export const DlqFixSchema = z.strictObject({
 });
 export type DlqFix = z.infer<typeof DlqFixSchema>;
 
+/** A schema in the registry (Apicurio): the consumer's contract a fixed message must pass. */
+export const SchemaRefSchema = z.strictObject({
+  group: z.string().min(1),
+  artifactId: z.string().min(1),
+});
+export type SchemaRef = z.infer<typeof SchemaRefSchema>;
+
+/** Per-investigation limits; the agent stops and concludes when one is reached. */
+export const InvestigationBudgetSchema = z.strictObject({
+  maxToolCalls: z.int().min(1).max(50),
+  maxLlmTokens: z.int().min(1000).max(1000000),
+  deadlineSeconds: z.int().min(10).max(3600),
+});
+export type InvestigationBudget = z.infer<typeof InvestigationBudgetSchema>;
+
+/** orchestrator -> dlq-agent task input, sent over A2A as a data part (not a Kafka topic). The agent replies with AgentStep artifacts and one DlqFix artifact per failure cluster (artifact ids fix-1, fix-2, ...). */
+export const DlqTriageRequestSchema = z.strictObject({
+  incidentId: z.string().min(1),
+  /** Orchestrator workflow step that owns this task; incidentId:stepId is the A2A contextId and idempotency key. */
+  stepId: z.string().min(1),
+  /** Dead-letter topic to sample, e.g. shopflow.orders.dlq. */
+  dlqTopic: z.string().min(1),
+  /** Topic a fixed message would be replayed to (from the orchestrator's allow-list, never from message headers). */
+  targetTopic: z.string().min(1),
+  consumerSchema: SchemaRefSchema,
+  /** Upper bound on DLQ messages the agent may read. */
+  sampleSize: z.int().min(1).max(50),
+  budget: InvestigationBudgetSchema,
+});
+export type DlqTriageRequest = z.infer<typeof DlqTriageRequestSchema>;
+
 /** Durable workflow state (CLAUDE.md §6). */
 export const IncidentStateSchema = z.enum(["Detected", "Triaging", "Investigating", "Proposed", "AwaitingApproval", "Executing", "Verifying", "Resolved", "Rejected", "Failed", "Escalated"]);
 export type IncidentState = z.infer<typeof IncidentStateSchema>;
@@ -177,14 +208,6 @@ export const IncidentStateChangedSchema = z.strictObject({
   at: z.iso.datetime({ offset: true }),
 });
 export type IncidentStateChanged = z.infer<typeof IncidentStateChangedSchema>;
-
-/** Per-investigation limits; the agent stops and concludes when one is reached. */
-export const InvestigationBudgetSchema = z.strictObject({
-  maxToolCalls: z.int().min(1).max(50),
-  maxLlmTokens: z.int().min(1000).max(1000000),
-  deadlineSeconds: z.int().min(10).max(3600),
-});
-export type InvestigationBudget = z.infer<typeof InvestigationBudgetSchema>;
 
 export const InvestigationRequestEnvironmentSchema = z.enum(["lite", "full"]);
 export type InvestigationRequestEnvironment = z.infer<typeof InvestigationRequestEnvironmentSchema>;
@@ -272,10 +295,12 @@ export const contractSchemas = {
   TransformOp: TransformOpSchema,
   DlqFixValidation: DlqFixValidationSchema,
   DlqFix: DlqFixSchema,
+  SchemaRef: SchemaRefSchema,
+  InvestigationBudget: InvestigationBudgetSchema,
+  DlqTriageRequest: DlqTriageRequestSchema,
   IncidentState: IncidentStateSchema,
   Skill: SkillSchema,
   IncidentStateChanged: IncidentStateChangedSchema,
-  InvestigationBudget: InvestigationBudgetSchema,
   InvestigationRequestEnvironment: InvestigationRequestEnvironmentSchema,
   InvestigationRequest: InvestigationRequestSchema,
   Risk: RiskSchema,

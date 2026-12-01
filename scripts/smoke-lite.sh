@@ -48,6 +48,8 @@ check "docker disk ${disk_pct:-?}% used (<90%)" test "${disk_pct:-0}" -lt 90
 check "mcp-tools ready"     curl -fsS http://localhost:8003/health/ready
 check "rca-agent ready"     curl -fsS http://localhost:8001/health/ready
 check "rca-agent agent card" curl -fsS http://localhost:8001/.well-known/agent-card.json
+check "dlq-agent ready"     curl -fsS http://localhost:8002/health/ready
+check "dlq-agent agent card" curl -fsS http://localhost:8002/.well-known/agent-card.json
 check "orchestrator ready"  curl -fsS http://localhost:8080/health/ready
 check "console ready"       curl -fsS http://localhost:3001/health/ready
 check "console lists incidents" curl -fsS http://localhost:3001/api/incidents

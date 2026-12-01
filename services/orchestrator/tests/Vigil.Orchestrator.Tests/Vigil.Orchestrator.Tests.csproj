@@ -3,6 +3,8 @@
     <IsPackable>false</IsPackable>
     <IsTestProject>true</IsTestProject>
     <OutputType>Exe</OutputType>
+    <!-- shopflow is referenced under an alias: both apps define a global Program. -->
+    <DefineConstants>$(DefineConstants);SHOPFLOW_ALIAS</DefineConstants>
   </PropertyGroup>
   <ItemGroup>
     <PackageReference Include="xunit.v3" />
@@ -13,5 +15,11 @@
   </ItemGroup>
   <ItemGroup>
     <ProjectReference Include="../../src/Vigil.Orchestrator/Vigil.Orchestrator.csproj" />
+    <!-- Realistic DLQ messages: shopflow's own parser produces the error headers. -->
+    <ProjectReference Include="../../../../demo/shopflow/src/Shopflow/Shopflow.csproj" Aliases="shopflow" />
+  </ItemGroup>
+  <ItemGroup>
+    <Compile Include="../../../../libs/dotnet/Vigil.Dlq.Tests/DlqTestData.cs" Link="DlqTestData.cs" />
+    <Content Include="../../../../demo/shopflow/schemas/order-placed.v1.schema.json" Link="order-placed.v1.schema.json" CopyToOutputDirectory="PreserveNewest" />
   </ItemGroup>
 </Project>

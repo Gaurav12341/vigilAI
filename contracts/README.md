@@ -56,7 +56,7 @@ All topics: 3 partitions, `cleanup.policy=delete`, created by
 system of record; Kafka retention only bounds replay of the event stream.
 
 A2A results (not on Kafka): `Diagnosis` (rca-agent), `DlqFix` (dlq-agent), `ConfigChange`
-(perf-agent).
+(perf-agent). A2A inputs: `InvestigationRequest` (rca-agent), `DlqTriageRequest` (dlq-agent).
 
 `make up` registers every schema in Apicurio Registry, group `vigil`, artifact id = file name
 without `.schema.json` (e.g. `signal.v1`).

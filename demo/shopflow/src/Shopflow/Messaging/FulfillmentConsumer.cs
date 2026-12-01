@@ -1,3 +1,4 @@
+using System.Diagnostics;
 using System.Globalization;
 using System.Text;
 using System.Text.Json;
@@ -22,6 +23,9 @@ public sealed partial class FulfillmentConsumer(
     ILogger<FulfillmentConsumer> logger) : BackgroundService
 {
     public const string GroupId = "shopflow-fulfillment";
+
+    /// <summary>Set by Vigil's executor on replayed messages (x-vigil-replay-incident).</summary>
+    public const string ReplayIncidentHeader = "x-vigil-replay-incident";
 
     protected override Task ExecuteAsync(CancellationToken stoppingToken) =>
         Task.Factory.StartNew(() => RunAsync(stoppingToken), stoppingToken, TaskCreationOptions.LongRunning, TaskScheduler.Default).Unwrap();
@@ -139,7 +143,15 @@ public sealed partial class FulfillmentConsumer(
 
         await producer.ProduceAsync(OrderPlacedSerializer.DlqTopic,
             new Message<string, byte[]> { Key = result.Message.Key, Value = result.Message.Value, Headers = headers }, ct).ConfigureAwait(false);
-        metrics.DeadLettered.Add(1, new KeyValuePair<string, object?>("error.type", error.ErrorType));
+        // A message Vigil replayed that fails again carries the replaying incident: its verification
+        // query counts exactly these (one series per such incident, normally none).
+        var tags = new TagList { { "error.type", error.ErrorType } };
+        if (result.Message.Headers.TryGetLastBytes(ReplayIncidentHeader, out var incident))
+        {
+            tags.Add("replay_incident", Encoding.UTF8.GetString(incident));
+        }
+
+        metrics.DeadLettered.Add(1, tags);
         LogDeadLettered(logger, result.Message.Key, error.ErrorType, error.Message);
     }
 

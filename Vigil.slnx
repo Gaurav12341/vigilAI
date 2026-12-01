@@ -6,6 +6,8 @@
   </Folder>
   <Folder Name="/libs/">
     <Project Path="libs/dotnet/Vigil.ServiceDefaults/Vigil.ServiceDefaults.csproj" />
+    <Project Path="libs/dotnet/Vigil.Dlq/Vigil.Dlq.csproj" />
+    <Project Path="libs/dotnet/Vigil.Dlq.Tests/Vigil.Dlq.Tests.csproj" />
   </Folder>
   <Folder Name="/services/orchestrator/">
     <Project Path="services/orchestrator/src/Vigil.Orchestrator/Vigil.Orchestrator.csproj" />

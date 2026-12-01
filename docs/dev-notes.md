@@ -77,6 +77,21 @@ Environment quirks, framework gotchas and LLM-provider findings collected while 
     start them without a rebuild: `DOCKER_GID=$(stat -c %g /var/run/docker.sock) docker compose -f
     deploy/compose/compose.yaml --env-file .env up -d --wait`, and prune the build cache after builds.
 
+- **Phase 5 gotchas (handled in code):**
+  - A2A .NET server: with `ReturnImmediately` the SDK runs `IAgentHandler.ExecuteAsync` detached from
+    the HTTP request (`A2AServer.MaterializeReturnImmediatelyResponseAsync` → `execution.Detach()`), so a
+    long triage survives the send; tasks live in `InMemoryTaskStore` (restart → orchestrator re-sends).
+  - Test projects that reference both shopflow and a service host get two global `Program` types:
+    shopflow is referenced with `Aliases="shopflow"` and `SHOPFLOW_ALIAS` switches the shared
+    `DlqTestData.cs` to `extern alias`.
+  - Generated C# enums need `JsonStringEnumConverter` in the options when parsed outside a contract
+    property (e.g. the LLM's `classification`); `allowIntegerValues: false` so `0` is not a valid answer.
+  - The OpenAI .NET client appends `chat/completions` to its endpoint: LiteLLM is `LLM_BASE_URL + /v1`.
+  - `IncidentStore.AcceptSignalAsync` parsed `Signal.source` with `Enum.Parse` (`dlq_watcher` failed);
+    it now uses the wire names.
+  - Prometheus `increase()` misses a counter series' first value, so the replay check uses a per-incident
+    label (`replay_incident`) with `max_over_time` instead.
+
 ## LLM providers (measured 2026-11-28)
 
 - **LLM free tiers (measured 2026-11-28, see `deploy/litellm/config.yaml`):** Groq 1,000 req/day and

@@ -112,10 +112,12 @@ public sealed class A2AAgentClient : IAgentClient, IDisposable
 public sealed class AgentDirectory(IHttpClientFactory httpFactory, Microsoft.Extensions.Options.IOptions<OrchestratorOptions> options) : IAgentDirectory
 {
     public const string RcaAgent = "rca-agent";
+    public const string DlqAgent = "dlq-agent";
 
     public IAgentClient Resolve(string agent) => agent switch
     {
         RcaAgent => new A2AAgentClient(options.Value.RcaAgentUrl, httpFactory.CreateClient(RcaAgent)),
+        DlqAgent => new A2AAgentClient(options.Value.DlqAgentUrl, httpFactory.CreateClient(DlqAgent)),
         _ => throw new ArgumentException($"No A2A endpoint configured for agent '{agent}'", nameof(agent)),
     };
 }

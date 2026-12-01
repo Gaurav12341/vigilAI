@@ -202,6 +202,8 @@ services:
       TEMPO_URL: http://lgtm:3200
       ALERTMANAGER_URL: http://alertmanager:9093
       APICURIO_URL: http://apicurio:8080
+      # vigil = platform contracts; shopflow = the demo app's consumer schemas (DLQ triage).
+      SCHEMA_GROUPS: vigil,shopflow
       KAFKA_BOOTSTRAP: kafka:19092
       # No cluster in the lite profile: k8s.* tools explain that and point to obs.*.
       K8S_MODE: disabled
@@ -233,6 +235,10 @@ services:
       ConnectionStrings__Vigil: Host=postgres;Database=${POSTGRES_DB};Username=${POSTGRES_USER};Password=${POSTGRES_PASSWORD};GSS Encryption Mode=Disable
       Orchestrator__KafkaBootstrap: kafka:19092
       Orchestrator__RcaAgentUrl: http://rca-agent:8001/a2a
+      # Phase 5: DLQ skill. Watched DLQ → its only replay target; consumer schemas from Apicurio.
+      Orchestrator__DlqAgentUrl: http://dlq-agent:8002/a2a
+      Orchestrator__ApicurioUrl: http://apicurio:8080
+      Orchestrator__DlqTopics__shopflow.orders.dlq: shopflow.orders.v1
       Orchestrator__Environment: lite
       # Phase 4: policy + deterministic executor. Humans approve everything unless AUTO_APPROVE=true.
       Orchestrator__AutoApprove: ${AUTO_APPROVE:-false}
@@ -252,6 +258,8 @@ services:
         condition: service_healthy
       docker-proxy:
         condition: service_started
+      apicurio:
+        condition: service_healthy
     networks: [default, executor]
     restart: unless-stopped
     mem_limit: 384m
@@ -332,6 +340,32 @@ services:
         condition: service_healthy
     restart: unless-stopped
     mem_limit: 384m
+
+  # ---- platform service 3: DLQ triage agent (A2A server, Agent Framework, MCP client of mcp-tools)
+  dlq-agent:
+    build:
+      context: ../..
+      dockerfile: services/dlq-agent/Dockerfile
+    image: vigil/dlq-agent:dev
+    ports:
+      - "8002:8002"
+    environment:
+      PUBLIC_URL: http://dlq-agent:8002
+      MCP_URL: http://mcp-tools:8003/mcp
+      LLM_BASE_URL: http://litellm:4000
+      LLM_API_KEY: ${LITELLM_MASTER_KEY:?set in .env}
+      LLM_MODEL: vigil-default
+      DEPLOYMENT_ENVIRONMENT: lite
+      OTEL_EXPORTER_OTLP_ENDPOINT: http://lgtm:4318
+      OTEL_EXPORTER_OTLP_PROTOCOL: http/protobuf
+      OTEL_METRIC_EXPORT_INTERVAL: "10000"
+    depends_on:
+      mcp-tools:
+        condition: service_healthy
+      litellm:
+        condition: service_healthy
+    restart: unless-stopped
+    mem_limit: 256m
 
 networks:
   default:

@@ -68,7 +68,8 @@ public sealed class IncidentStore(NpgsqlDataSource db, ContractValidator contrac
     /// duplicate: the same occurrence again (same signal id) or the same fingerprint inside the
     /// dedupe window.
     /// </summary>
-    public async Task<bool> AcceptSignalAsync(SignalRecord signal, TimeSpan dedupeWindow, string? traceParent, CancellationToken ct)
+    public async Task<bool> AcceptSignalAsync(SignalRecord signal, TimeSpan dedupeWindow, string? traceParent, CancellationToken ct,
+        Func<NpgsqlConnection, NpgsqlTransaction, CancellationToken, Task>? alsoInTransaction = null)
     {
         await using var conn = await db.OpenConnectionAsync(ct);
         await using var tx = await conn.BeginTransactionAsync(ct);
@@ -105,13 +106,18 @@ public sealed class IncidentStore(NpgsqlDataSource db, ContractValidator contrac
         var payload = contracts.Serialize(new Signal
         {
             SignalId = signal.SignalId,
-            Source = Enum.Parse<SignalSource>(signal.Source, ignoreCase: true),
+            Source = JsonSerializer.Deserialize<SignalSource>($"\"{signal.Source}\"", EnumJson),
             Kind = signal.Kind,
             Labels = new Dictionary<string, string>(signal.Labels, StringComparer.Ordinal),
             FirstSeen = signal.FirstSeen,
             Fingerprint = signal.Fingerprint,
         });
         await InsertOutboxAsync(conn, tx, new OutboxMessage(signal.SignalId, Topics.Signals, signal.Fingerprint, Topics.SignalType, signal.Fingerprint, payload, traceParent), ct);
+        if (alsoInTransaction is not null)
+        {
+            await alsoInTransaction(conn, tx, ct);
+        }
+
         await tx.CommitAsync(ct);
         return true;
     }

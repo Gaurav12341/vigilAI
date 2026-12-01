@@ -360,6 +360,54 @@
         }
       }
     },
+    "DlqTriageRequest": {
+      "title": "DlqTriageRequest",
+      "description": "orchestrator -> dlq-agent task input, sent over A2A as a data part (not a Kafka topic). The agent replies with AgentStep artifacts and one DlqFix artifact per failure cluster (artifact ids fix-1, fix-2, ...).",
+      "type": "object",
+      "additionalProperties": false,
+      "required": [
+        "incidentId",
+        "stepId",
+        "dlqTopic",
+        "targetTopic",
+        "consumerSchema",
+        "sampleSize",
+        "budget"
+      ],
+      "properties": {
+        "incidentId": {
+          "type": "string",
+          "minLength": 1
+        },
+        "stepId": {
+          "type": "string",
+          "minLength": 1,
+          "description": "Orchestrator workflow step that owns this task; incidentId:stepId is the A2A contextId and idempotency key."
+        },
+        "dlqTopic": {
+          "type": "string",
+          "minLength": 1,
+          "description": "Dead-letter topic to sample, e.g. shopflow.orders.dlq."
+        },
+        "targetTopic": {
+          "type": "string",
+          "minLength": 1,
+          "description": "Topic a fixed message would be replayed to (from the orchestrator's allow-list, never from message headers)."
+        },
+        "consumerSchema": {
+          "$ref": "#/definitions/SchemaRef"
+        },
+        "sampleSize": {
+          "type": "integer",
+          "minimum": 1,
+          "maximum": 50,
+          "description": "Upper bound on DLQ messages the agent may read."
+        },
+        "budget": {
+          "$ref": "#/definitions/InvestigationBudget"
+        }
+      }
+    },
     "Evidence": {
       "title": "Evidence",
       "description": "One piece of evidence gathered through an MCP tool call.",
@@ -604,6 +652,26 @@
         "medium",
         "high"
       ]
+    },
+    "SchemaRef": {
+      "title": "SchemaRef",
+      "description": "A schema in the registry (Apicurio): the consumer's contract a fixed message must pass.",
+      "type": "object",
+      "additionalProperties": false,
+      "required": [
+        "group",
+        "artifactId"
+      ],
+      "properties": {
+        "group": {
+          "type": "string",
+          "minLength": 1
+        },
+        "artifactId": {
+          "type": "string",
+          "minLength": 1
+        }
+      }
     },
     "Signal": {
       "title": "Signal",

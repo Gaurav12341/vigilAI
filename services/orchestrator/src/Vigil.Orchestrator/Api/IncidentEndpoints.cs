@@ -15,7 +15,7 @@ public static class IncidentEndpoints
             return Results.Ok(list.Select(Summary));
         });
 
-        app.MapGet("/incidents/{id}", async (string id, IncidentStore store, RemediationStore remediation, CancellationToken ct) =>
+        app.MapGet("/incidents/{id}", async (string id, IncidentStore store, RemediationStore remediation, DlqStore dlq, CancellationToken ct) =>
         {
             var incident = await store.GetIncidentAsync(id, ct);
             if (incident is null)
@@ -45,6 +45,7 @@ public static class IncidentEndpoints
                     appliedAt = run.AppliedAt,
                     result = run.ResultJson is null ? (JsonElement?)null : JsonDocument.Parse(run.ResultJson).RootElement,
                 },
+                dlq = incident.Skill == Skill.Dlq ? await DlqDetailAsync(incident, proposal, dlq, ct) : null,
                 transitions,
                 steps,
                 audit = await remediation.ListAuditAsync(id, ct),
@@ -73,6 +74,22 @@ public static class IncidentEndpoints
         });
 
         return app;
+    }
+
+    /// <summary>DLQ incidents: claimed offsets, the agent's fixes and the replay ledger counts.</summary>
+    private static async Task<object> DlqDetailAsync(IncidentRecord incident, ProposalRecord? proposal, DlqStore dlq, CancellationToken ct)
+    {
+        var claims = await dlq.ClaimsAsync(incident.SignalId, ct);
+        var fixes = await dlq.FixesAsync(incident.IncidentId, ct);
+        var ledger = proposal is null ? null : await dlq.SummaryAsync(proposal.ProposalId, ct);
+        return new
+        {
+            topic = incident.Kind,
+            ranges = string.Join(",", claims),
+            messages = claims.Sum(c => c.Count),
+            fixes,
+            ledger = ledger?.Select(kv => new { disposition = kv.Key.Disposition, status = kv.Key.Status, count = kv.Value }),
+        };
     }
 
     private static readonly IReadOnlySet<IncidentState> Escalatable = new HashSet<IncidentState> { IncidentState.Proposed, IncidentState.AwaitingApproval };

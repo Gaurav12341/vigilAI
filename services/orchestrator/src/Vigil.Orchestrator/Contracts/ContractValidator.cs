@@ -69,5 +69,5 @@ public sealed class ContractValidator
 
     /// <summary>Contract types this validator knows; used by tests.</summary>
     public static IReadOnlyList<Type> KnownContracts { get; } =
-        [typeof(Signal), typeof(IncidentStateChanged), typeof(AgentStep), typeof(Diagnosis), typeof(InvestigationRequest)];
+        [typeof(Signal), typeof(IncidentStateChanged), typeof(AgentStep), typeof(Diagnosis), typeof(InvestigationRequest), typeof(DlqTriageRequest), typeof(DlqFix)];
 }

@@ -1,0 +1,17 @@
+<Project Sdk="Microsoft.NET.Sdk">
+  <!-- DLQ rules shared by dlq-agent (validates a fix on a sample) and the orchestrator executor
+       (replays with the same rules): error signature, declarative JSON transform, consumer-schema
+       validation and the per-message replay plan. No I/O, no LLM. -->
+  <PropertyGroup>
+    <IsPackable>false</IsPackable>
+  </PropertyGroup>
+  <ItemGroup>
+    <ProjectReference Include="../../../contracts/generated/csharp/Vigil.Contracts/Vigil.Contracts.csproj" />
+  </ItemGroup>
+  <ItemGroup>
+    <PackageReference Include="NJsonSchema" />
+  </ItemGroup>
+  <ItemGroup>
+    <InternalsVisibleTo Include="Vigil.Dlq.Tests" />
+  </ItemGroup>
+</Project>

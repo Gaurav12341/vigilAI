@@ -18,6 +18,11 @@
     <PackageVersion Include="Microsoft.Agents.AI.Workflows" Version="1.28.0" />
     <PackageVersion Include="A2A" Version="1.0.0-preview4" />
     <PackageVersion Include="Polly.Core" Version="8.9.1" />
+    <!-- dlq-agent: A2A server (preview, behind a thin wrapper), MCP client, Agent Framework chat agent -->
+    <PackageVersion Include="A2A.AspNetCore" Version="1.0.0-preview4" />
+    <PackageVersion Include="ModelContextProtocol" Version="2.4.0" />
+    <PackageVersion Include="Microsoft.Agents.AI" Version="1.28.0" />
+    <PackageVersion Include="Microsoft.Agents.AI.OpenAI" Version="1.28.0" />
     <!-- Tests -->
     <PackageVersion Include="Testcontainers.PostgreSql" Version="4.16.0" />
     <PackageVersion Include="Testcontainers.Kafka" Version="4.16.0" />

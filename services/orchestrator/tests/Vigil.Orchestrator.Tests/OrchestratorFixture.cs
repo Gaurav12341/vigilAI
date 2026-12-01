@@ -8,6 +8,7 @@ using Microsoft.Extensions.Options;
 using Testcontainers.Kafka;
 using Testcontainers.PostgreSql;
 using Vigil.Orchestrator.Agents;
+using Vigil.Orchestrator.Dlq;
 using Vigil.Orchestrator.Executor;
 using Vigil.Orchestrator.Messaging;
 using Vigil.Orchestrator.Remediation;
@@ -30,6 +31,12 @@ public sealed class OrchestratorFixture : IAsyncLifetime
 
     public FakeMetrics Metrics { get; } = new();
 
+    /// <summary>Real Kafka replays, with crashes a test can arm.</summary>
+    public ChaosDlqKafka DlqKafka { get; private set; } = null!;
+
+    /// <summary>Each DLQ test owns one of these dead-letter topics (→ its ".v1" target).</summary>
+    public static readonly string[] DlqTestTopics = ["dlqtest-a", "dlqtest-b", "dlqtest-c", "dlqtest-d"];
+
     /// <summary>Options the approval policy reads. AUTO_APPROVE is off unless a test turns it on (and back off).</summary>
     public OrchestratorOptions PolicyOptions { get; } = new();
 
@@ -47,7 +54,12 @@ public sealed class OrchestratorFixture : IAsyncLifetime
         using (var admin = new AdminClientBuilder(new AdminClientConfig { BootstrapServers = KafkaBootstrap }).Build())
         {
             await admin.CreateTopicsAsync(new[] { Topics.Signals, Topics.Incidents, Topics.AgentSteps, Topics.Proposals, Topics.Decisions, Topics.Actions }
-                .Select(t => new TopicSpecification { Name = t, NumPartitions = 3, ReplicationFactor = 1 }));
+                .Select(t => new TopicSpecification { Name = t, NumPartitions = 3, ReplicationFactor = 1 })
+                .Concat(DlqTestTopics.SelectMany(t => new[]
+                {
+                    new TopicSpecification { Name = t + ".dlq", NumPartitions = 1, ReplicationFactor = 1 },
+                    new TopicSpecification { Name = t + ".v1", NumPartitions = 3, ReplicationFactor = 1 },
+                })));
         }
 
         Factory = new WebApplicationFactory<Program>().WithWebHostBuilder(b =>
@@ -58,12 +70,24 @@ public sealed class OrchestratorFixture : IAsyncLifetime
             b.UseSetting("Orchestrator:OutboxPollIntervalMs", "50");
             b.UseSetting("Orchestrator:SignalDedupeWindowSeconds", "600");
             b.UseSetting("Orchestrator:VerificationWindowOverrideSeconds", "1");
+            // DLQ: tests drive the watcher themselves (TickAsync), one topic pair each.
+            b.UseSetting("Orchestrator:DlqWatcherEnabled", "false");
+            b.UseSetting("Orchestrator:DlqSettleSeconds", "0");
+            b.UseSetting("Orchestrator:DlqStartFrom", "earliest");
+            b.UseSetting("Orchestrator:ReplayBatchSize", "10");
+            b.UseSetting("Orchestrator:ReplayBatchPauseMs", "0");
+            foreach (var t in DlqTestTopics)
+            {
+                b.UseSetting($"Orchestrator:DlqTopics:{t}.dlq", t + ".v1");
+            }
             b.ConfigureServices(s =>
             {
                 s.Replace(ServiceDescriptor.Singleton<IAgentDirectory>(Agent));
                 s.Replace(ServiceDescriptor.Singleton<IClusterAdapter>(Cluster));
                 s.Replace(ServiceDescriptor.Singleton<IMetricQuery>(Metrics));
                 s.Replace(ServiceDescriptor.Singleton(new ApprovalPolicy(Options.Create(PolicyOptions))));
+                s.Replace(ServiceDescriptor.Singleton<IConsumerSchemaSource>(new FileSchemaSource()));
+                s.Replace(ServiceDescriptor.Singleton<IDlqKafka>(sp => DlqKafka = new ChaosDlqKafka(ActivatorUtilities.CreateInstance<DlqKafka>(sp))));
             });
         });
         _ = Factory.Server; // start the host: migrations, consumer, outbox, runner

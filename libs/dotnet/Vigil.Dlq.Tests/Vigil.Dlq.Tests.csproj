@@ -1,0 +1,20 @@
+<Project Sdk="Microsoft.NET.Sdk">
+  <PropertyGroup>
+    <IsPackable>false</IsPackable>
+    <IsTestProject>true</IsTestProject>
+    <OutputType>Exe</OutputType>
+  </PropertyGroup>
+  <ItemGroup>
+    <PackageReference Include="xunit.v3" />
+    <Using Include="Xunit" />
+  </ItemGroup>
+  <ItemGroup>
+    <ProjectReference Include="../Vigil.Dlq/Vigil.Dlq.csproj" />
+    <!-- shopflow's real parser produces the error messages the signatures are computed from. -->
+    <ProjectReference Include="../../../demo/shopflow/src/Shopflow/Shopflow.csproj" />
+  </ItemGroup>
+  <ItemGroup>
+    <!-- The real consumer contract the replay must satisfy. -->
+    <Content Include="../../../demo/shopflow/schemas/order-placed.v1.schema.json" Link="order-placed.v1.schema.json" CopyToOutputDirectory="PreserveNewest" />
+  </ItemGroup>
+</Project>

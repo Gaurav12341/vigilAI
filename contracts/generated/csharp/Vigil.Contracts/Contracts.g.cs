@@ -445,6 +445,55 @@ namespace Vigil.Contracts
     }
 
     /// <summary>
+    /// orchestrator -&gt; dlq-agent task input, sent over A2A as a data part (not a Kafka topic). The agent replies with AgentStep artifacts and one DlqFix artifact per failure cluster (artifact ids fix-1, fix-2, ...).
+    /// </summary>
+    [System.CodeDom.Compiler.GeneratedCode("NJsonSchema", "11.6.2.0 (Newtonsoft.Json v13.0.0.0)")]
+    public partial class DlqTriageRequest
+    {
+
+        [System.Text.Json.Serialization.JsonPropertyName("incidentId")]
+        [System.ComponentModel.DataAnnotations.Required]
+        public string IncidentId { get; set; } = default!;
+
+        /// <summary>
+        /// Orchestrator workflow step that owns this task; incidentId:stepId is the A2A contextId and idempotency key.
+        /// </summary>
+        [System.Text.Json.Serialization.JsonPropertyName("stepId")]
+        [System.ComponentModel.DataAnnotations.Required]
+        public string StepId { get; set; } = default!;
+
+        /// <summary>
+        /// Dead-letter topic to sample, e.g. shopflow.orders.dlq.
+        /// </summary>
+        [System.Text.Json.Serialization.JsonPropertyName("dlqTopic")]
+        [System.ComponentModel.DataAnnotations.Required]
+        public string DlqTopic { get; set; } = default!;
+
+        /// <summary>
+        /// Topic a fixed message would be replayed to (from the orchestrator's allow-list, never from message headers).
+        /// </summary>
+        [System.Text.Json.Serialization.JsonPropertyName("targetTopic")]
+        [System.ComponentModel.DataAnnotations.Required]
+        public string TargetTopic { get; set; } = default!;
+
+        [System.Text.Json.Serialization.JsonPropertyName("consumerSchema")]
+        [System.ComponentModel.DataAnnotations.Required]
+        public SchemaRef ConsumerSchema { get; set; } = new SchemaRef();
+
+        /// <summary>
+        /// Upper bound on DLQ messages the agent may read.
+        /// </summary>
+        [System.Text.Json.Serialization.JsonPropertyName("sampleSize")]
+        [System.ComponentModel.DataAnnotations.Range(1, 50)]
+        public int SampleSize { get; set; } = default!;
+
+        [System.Text.Json.Serialization.JsonPropertyName("budget")]
+        [System.ComponentModel.DataAnnotations.Required]
+        public InvestigationBudget Budget { get; set; } = new InvestigationBudget();
+
+    }
+
+    /// <summary>
     /// One piece of evidence gathered through an MCP tool call.
     /// </summary>
     [System.CodeDom.Compiler.GeneratedCode("NJsonSchema", "11.6.2.0 (Newtonsoft.Json v13.0.0.0)")]
@@ -751,6 +800,23 @@ namespace Vigil.Contracts
         [System.Text.Json.Serialization.JsonStringEnumMemberName("high")]
         High = 2,
 
+
+    }
+
+    /// <summary>
+    /// A schema in the registry (Apicurio): the consumer's contract a fixed message must pass.
+    /// </summary>
+    [System.CodeDom.Compiler.GeneratedCode("NJsonSchema", "11.6.2.0 (Newtonsoft.Json v13.0.0.0)")]
+    public partial class SchemaRef
+    {
+
+        [System.Text.Json.Serialization.JsonPropertyName("group")]
+        [System.ComponentModel.DataAnnotations.Required]
+        public string Group { get; set; } = default!;
+
+        [System.Text.Json.Serialization.JsonPropertyName("artifactId")]
+        [System.ComponentModel.DataAnnotations.Required]
+        public string ArtifactId { get; set; } = default!;
 
     }
 

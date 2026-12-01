@@ -6,12 +6,12 @@ build logs go to [docs/phases/history.md](docs/phases/history.md), gotchas and p
 
 ## Current status
 
-_Last updated: 2026-11-30, end of Phase 4 (policy, deterministic executor, console)._
+_Last updated: 2026-12-01, end of Phase 5a (dlq-agent, DLQ watcher, replay ledger; tested, not yet run live)._
 
 | | |
 |---|---|
 | **Done** | Phases 0–4 ✅. Phase 4 acceptance: [phase4-20261130T191549Z.json](docs/acceptance/phase4-20261130T191549Z.json) (11/11 checks, Resolved, 3,744 tokens; see the lite caveat below). Earlier run [phase4-20261130T190358Z.json](docs/acceptance/phase4-20261130T190358Z.json) failed its dry run (no CPU limit on shopflow, fixed) |
-| **Next** | **Phase 5: dlq-agent (.NET) + replay ledger** (DLQ scenarios with 0 duplicate replays) |
+| **In progress** | **Phase 5** (dlq-agent + replay ledger). **5a done** (code + tests, see below). **Next: 5b**: live DLQ scenarios on the lite stack (seed → triage → approve → replay → duplicate count), console view of DLQ incidents (fixes + ledger counts), `evals/scenarios/dlq-*.yaml`, docs. Ask the owner before the live run (it calls the LLM once or twice per cluster) |
 | **Plan changes (owner, 2026-11-28)** | Argo CD, Strimzi and Chaos Mesh dropped; the kind profile is minimal (Phase 8); console polish merged into Phase 4 (Phase 7 gone); real-LLM evals budgeted to ~10 investigations on Groq (CLAUDE.md §9) |
 | **LLM** | Groq free tier only for evals (~200K tokens/day, 8K/min). rca-agent now runs a no-LLM baseline evidence pack and prompt-cache-friendly prompts; tokens per investigation measured **2,850 and 3,744** in the two Phase 4 demo runs, plus an unplanned `ShopflowHighLatency` investigation during run 1 that used **18,061** (n=3; was ~42K before the cuts). Any alert starts an investigation while the stack is up: `make down` when idle. That latency incident (`inc-01a22dd94dad7de98664`) is still AwaitingApproval for the owner to try in the console. Ask the owner before any real-LLM run |
 
@@ -19,7 +19,7 @@ _Last updated: 2026-11-30, end of Phase 4 (policy, deterministic executor, conso
 
 ```bash
 make env && make bootstrap   # once per machine/Codespace
-make up && make smoke        # stack + 21 health checks
+make up && make smoke        # stack + 23 health checks
 make incidents               # orchestrator API
 make ci                      # on the 2-core Codespace: `make down` first (memory)
 ```
@@ -33,7 +33,7 @@ console exists: `make decide ID=inc-… DECISION=approved|rejected`.
 
 Endpoints: Grafana :3000 · Prometheus :9090 · Loki :3100 · Tempo :3200 · Alertmanager :9093 ·
 LiteLLM :4000 · Apicurio :8081 · shopflow :8090 · mcp-tools :8003/mcp · rca-agent :8001
-(`/a2a`, agent card) · orchestrator :8080 (`/webhooks/alertmanager`, `/incidents`) · Kafka :9092 ·
+(`/a2a`, agent card) · dlq-agent :8002 (`/a2a`, agent card) · orchestrator :8080 (`/webhooks/alertmanager`, `/incidents`) · Kafka :9092 ·
 Postgres :5432.
 
 ### Working agreements
@@ -54,6 +54,42 @@ Postgres :5432.
 - Contracts: edit `contracts/schemas`, `make contracts`, never hand-edit generated code.
 - Agent Framework checkpoints are stored verbatim (`text`); A2A numbers arrive as doubles;
   mcp 2.x uses httpx2 (manual `traceparent`); A2A polls must not carry the incident trace.
+
+### Phase 5a ✅ (dlq-agent, watcher, replay ledger)
+
+Done when (5a): DLQ messages → watcher claim → dlq-agent fixes → `replay_dlq` proposal → approval →
+replay through the ledger with **0 duplicates, also across crashes** → verified; all in tests.
+
+- **`libs/dotnet/Vigil.Dlq`** (shared rules, no I/O): `ErrorSignature` (error type + masked message +
+  payload-shape hash), `JsonTransform` (rename/set/remove/cast over JSON Pointers, `*` = every array
+  element, ≤ 20 ops), `ConsumerSchema` (NJsonSchema), `ReplayPlanner` (per message: replay / quarantine /
+  leave for human / unmatched / fix failed; nothing replays unless it passes the consumer schema). The
+  agent validates on the sample and the executor replays with this same code.
+- **dlq-agent** (.NET, A2A server `A2A.AspNetCore` preview4, MCP C# client 2.4.0, Agent Framework
+  `ChatClientAgent` 1.28 over LiteLLM): `kafka.peek_dlq` (≤ 50) + `kafka.schema_lookup` → deterministic
+  clusters + schema diff (candidate renames) → **one LLM call per cluster** (JSON, payloads fenced by
+  mcp-tools' boundary) → rule check (classification ↔ fix type) → validation on the sample; a failing
+  json_transform gets one retry with the errors, then becomes `escalate`. Artifacts `step-NNNN` + `fix-N`.
+- **New A2A contract `DlqTriageRequest`** (not a §5 Kafka topic; like Phase 3's `InvestigationRequest`).
+- **Orchestrator**: `DlqWatcher` (end offsets of allow-listed DLQs; settle 20 s; claims ranges + emits a
+  `dlq_watcher` Signal in one transaction; waits while a DLQ incident for the topic is open), routing to
+  dlq-agent, `replay_dlq` proposal from `DlqProposalBuilder` (topic/ranges/target from the orchestrator,
+  never from the agent or message headers), executor `RemediationExecutor.Replay.cs`, migration
+  `003_dlq.sql` (`dlq_watch`, `dlq_claims`, `dlq_fixes`, `replay_ledger`), `GET /incidents/{id}` → `dlq`.
+- **Exactly-once replay**: ledger PK = DLQ coordinate; batches marked `producing` with the target's end
+  offsets before Kafka sees them; on resume, in-doubt rows are looked up in the target topic by
+  `x-vigil-replay-id` (found → produced, missing → sent again). Tested with crashes before and after a
+  batch reaches Kafka (`DlqTests`): 45/45 delivered, 0 duplicates.
+- **Verification**: shopflow now labels re-dead-lettered replays `replay_incident=<id>`; the check is
+  "none of this incident's replays dead-lettered again within 2 min" + every planned replay delivered.
+- Compose: `dlq-agent` (:8002, 256m), orchestrator `DlqTopics`/Apicurio env, mcp-tools `SCHEMA_GROUPS=vigil,shopflow`;
+  `register-schemas.sh` registers `shopflow/shopflow.orders.v1`.
+- Tests: Vigil.Dlq 23, dlq-agent 18 (incl. A2A round trip through the SDK), orchestrator 93 + 12 DLQ unit
+  (4 DLQ integration on Testcontainers). Whole .NET suite: 183 passed.
+
+**5a gaps:** not run on the live stack yet; the console shows DLQ incidents only through the generic
+timeline/proposal views; `downstream_timeout`/`code_bug` clusters can't be produced by shopflow yet
+(5b: decide between a shopflow fault and seeding the DLQ directly); no DLQ eval scenarios yet.
 
 ### Phase 4 ✅ (4a orchestrator, 4b console)
 
@@ -110,7 +146,9 @@ correctly refused by the dry run because shopflow had no CPU limit; compose now 
 - No auth on `/mcp`, `/a2a`, orchestrator API (compose network only); add tokens on kind (Phase 8).
 - Kafka read-only for mcp-tools is enforced in code (no broker ACLs, also not on kind).
 - mcp-tools load runs are in memory; `k8s.*` tested against a fake API until Phase 8.
-- LiteLLM response caching + per-call model recording: Phase 9. Register shopflow's consumer schema in Apicurio: Phase 5.
+- LiteLLM response caching + per-call model recording: Phase 9.
+- DLQ watcher starts at the end of a DLQ it has never seen (`DlqStartFrom=latest`): older dead letters are not triaged.
+- A replayed message that fails again lands back in the DLQ with its `x-vigil-*` headers; the next DLQ incident may replay it once more (new coordinate). Bounded by humans, not by code.
 - ADRs due in Phase 10 (decisions so far are in docs/phases/history.md).
 
 ## Phase overview
@@ -121,8 +159,8 @@ correctly refused by the dry run because shopflow had no CPU limit; compose now 
 | 1 | shopflow + OTel → LGTM + Alertmanager, seedable bugs | ✅ |
 | 2 | mcp-tools (Node) with all 4 tool namespaces | ✅ |
 | 3 | orchestrator ingest + durable workflow + rca-agent over A2A | ✅ |
-| 4 | Policy + executor + console (3 screens, SSE, approvals) | ⏳ next |
-| 5 | dlq-agent (.NET) + replay ledger | ⏳ |
+| 4 | Policy + executor + console (3 screens, SSE, approvals) | ✅ |
+| 5 | dlq-agent (.NET) + replay ledger | 5a ✅ · 5b ⏳ |
 | 6 | perf-agent (Python) + k6 | ⏳ |
 | 7 | _(merged into Phase 4)_ | — |
 | 8 | Minimal kind profile (one Helm chart, single-broker Kafka, Postgres, kube-state-metrics) | ⏳ |

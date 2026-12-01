@@ -198,6 +198,18 @@ class Risk(StrEnum):
     high = "high"
 
 
+class SchemaRef(BaseModel):
+    """
+    A schema in the registry (Apicurio): the consumer's contract a fixed message must pass.
+    """
+
+    model_config = ConfigDict(
+        extra="forbid",
+    )
+    group: Annotated[str, Field(min_length=1)]
+    artifactId: Annotated[str, Field(min_length=1)]
+
+
 class SignalSource(StrEnum):
     alertmanager = "alertmanager"
     dlq_watcher = "dlq_watcher"
@@ -336,6 +348,35 @@ class Diagnosis(BaseModel):
     confidence: Annotated[float, Field(ge=0.0, le=1.0)]
     evidence: list[Evidence]
     proposedAction: ProposedAction
+
+
+class DlqTriageRequest(BaseModel):
+    """
+    orchestrator -> dlq-agent task input, sent over A2A as a data part (not a Kafka topic). The agent replies with AgentStep artifacts and one DlqFix artifact per failure cluster (artifact ids fix-1, fix-2, ...).
+    """
+
+    model_config = ConfigDict(
+        extra="forbid",
+    )
+    incidentId: Annotated[str, Field(min_length=1)]
+    stepId: Annotated[str, Field(min_length=1)]
+    """
+    Orchestrator workflow step that owns this task; incidentId:stepId is the A2A contextId and idempotency key.
+    """
+    dlqTopic: Annotated[str, Field(min_length=1)]
+    """
+    Dead-letter topic to sample, e.g. shopflow.orders.dlq.
+    """
+    targetTopic: Annotated[str, Field(min_length=1)]
+    """
+    Topic a fixed message would be replayed to (from the orchestrator's allow-list, never from message headers).
+    """
+    consumerSchema: SchemaRef
+    sampleSize: Annotated[int, Field(ge=1, le=50)]
+    """
+    Upper bound on DLQ messages the agent may read.
+    """
+    budget: InvestigationBudget
 
 
 class IncidentStateChanged(BaseModel):

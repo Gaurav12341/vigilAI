@@ -19,6 +19,7 @@ public sealed class ProposeExecutor(
     IncidentStore store,
     RemediationStore remediation,
     ApprovalPolicy policy,
+    DlqStore dlq,
     ContractValidator contracts,
     TimeProvider clock,
     IOptions<OrchestratorOptions> options) : IncidentExecutorBase<InvestigationFinished>("propose", store)
@@ -45,28 +46,25 @@ public sealed class ProposeExecutor(
         }
 
         using var activity = StartStepActivity("incident.propose", incident);
-        var diagnosis = contracts.Parse<Diagnosis>(message.DiagnosisJson);
-        var category = IncidentStore.Wire(diagnosis.Category);
-        var action = IncidentStore.Wire(diagnosis.ProposedAction.Action);
-        activity?.SetTag("vigil.diagnosis.category", category);
-        activity?.SetTag("vigil.diagnosis.confidence", diagnosis.Confidence);
+        RemediationProposal? proposal;
+        if (incident.Skill == Skill.Dlq)
+        {
+            proposal = await ProposeDlqAsync(incident, message, context, ct);
+        }
+        else
+        {
+            proposal = await ProposeRcaAsync(incident, message, activity, context, ct);
+        }
 
-        var summary = string.Create(CultureInfo.InvariantCulture,
-            $"Diagnosis from {message.Agent}: {category} (confidence {diagnosis.Confidence:0.00}). {diagnosis.RootCause} Proposed action: {action} {string.Join(", ", diagnosis.ProposedAction.Params.Select(kv => $"{kv.Key}={kv.Value}"))}. Evidence items: {diagnosis.Evidence.Count}.");
-        await RecordOrchestratorStepAsync(incident.IncidentId, "orch:diagnosis", AgentStepKind.Thought, summary, ct);
-        await Store.TransitionAsync(incident.IncidentId, FromInvestigating, IncidentState.Proposed,
-            $"{category} ({diagnosis.Confidence.ToString("0.00", CultureInfo.InvariantCulture)})", ct, diagnosisJson: message.DiagnosisJson);
-
-        var proposal = ProposalBuilder.Build(incident.IncidentId, diagnosis, options.Value.Environment, out _, out var invalid);
         if (proposal is null)
         {
-            await EscalateAsync(incident.IncidentId, "the proposed action was refused by the executor allow-list: " + invalid, context, ct);
-            return;
+            return; // escalated
         }
 
         activity?.SetTag("vigil.proposal.id", proposal.ProposalId);
         activity?.SetTag("vigil.proposal.risk", ProposalBuilder.Wire(proposal.Risk));
         await remediation.CreateProposalAsync(proposal, ct);
+        var action = IncidentStore.Wire(proposal.Action);
         await RecordOrchestratorStepAsync(incident.IncidentId, "orch:proposal", AgentStepKind.Proposal, string.Create(CultureInfo.InvariantCulture,
             $"Proposal {proposal.ProposalId}: {action} {string.Join(", ", proposal.Params.Select(kv => $"{kv.Key}={kv.Value}"))} (risk {ProposalBuilder.Wire(proposal.Risk)}). Blast radius: {proposal.BlastRadius}. Verify: {proposal.Verification.Description}. Rollback: {proposal.RollbackPlan}"), ct);
 
@@ -87,5 +85,64 @@ public sealed class ProposeExecutor(
         await Store.TransitionAsync(incident.IncidentId, FromProposed, IncidentState.AwaitingApproval,
             autoReason is null ? "waiting for a human decision" : "auto-approved by policy", ct);
         await context.SendMessageAsync(new ApprovalRequested(incident.IncidentId, proposal.ProposalId), cancellationToken: ct);
+    }
+
+    private async Task<RemediationProposal?> ProposeRcaAsync(IncidentRecord incident, InvestigationFinished message, System.Diagnostics.Activity? activity, IWorkflowContext context, CancellationToken ct)
+    {
+        var diagnosis = contracts.Parse<Diagnosis>(message.ResultJson);
+        var category = IncidentStore.Wire(diagnosis.Category);
+        var action = IncidentStore.Wire(diagnosis.ProposedAction.Action);
+        activity?.SetTag("vigil.diagnosis.category", category);
+        activity?.SetTag("vigil.diagnosis.confidence", diagnosis.Confidence);
+
+        var summary = string.Create(CultureInfo.InvariantCulture,
+            $"Diagnosis from {message.Agent}: {category} (confidence {diagnosis.Confidence:0.00}). {diagnosis.RootCause} Proposed action: {action} {string.Join(", ", diagnosis.ProposedAction.Params.Select(kv => $"{kv.Key}={kv.Value}"))}. Evidence items: {diagnosis.Evidence.Count}.");
+        await RecordOrchestratorStepAsync(incident.IncidentId, "orch:diagnosis", AgentStepKind.Thought, summary, ct);
+        await Store.TransitionAsync(incident.IncidentId, FromInvestigating, IncidentState.Proposed,
+            $"{category} ({diagnosis.Confidence.ToString("0.00", CultureInfo.InvariantCulture)})", ct, diagnosisJson: message.ResultJson);
+
+        var proposal = ProposalBuilder.Build(incident.IncidentId, diagnosis, options.Value.Environment, out _, out var invalid);
+        if (proposal is null)
+        {
+            await EscalateAsync(incident.IncidentId, "the proposed action was refused by the executor allow-list: " + invalid, context, ct);
+        }
+
+        return proposal;
+    }
+
+    /// <summary>DLQ: store the fixes, then one replay_dlq proposal over the incident's claimed ranges.</summary>
+    private async Task<RemediationProposal?> ProposeDlqAsync(IncidentRecord incident, InvestigationFinished message, IWorkflowContext context, CancellationToken ct)
+    {
+        var fixes = System.Text.Json.JsonSerializer.Deserialize<List<System.Text.Json.JsonElement>>(message.ResultJson)!
+            .Select(e => contracts.Parse<DlqFix>(e.GetRawText())).ToList();
+        await dlq.SaveFixesAsync(incident.IncidentId, fixes, ct);
+        var summary = string.Join("; ", fixes.Select(f => string.Create(CultureInfo.InvariantCulture,
+            $"{f.FixId} {IncidentStore.Wire(f.Classification)} → {IncidentStore.Wire(f.FixType)} ({f.MessageCount} sampled)")));
+        await RecordOrchestratorStepAsync(incident.IncidentId, "orch:diagnosis", AgentStepKind.Thought, $"DLQ triage from {message.Agent}: {summary}.", ct);
+        await Store.TransitionAsync(incident.IncidentId, FromInvestigating, IncidentState.Proposed, string.Create(CultureInfo.InvariantCulture, $"{fixes.Count} failure cluster(s)"), ct);
+
+        var target = options.Value.DlqTopics.GetValueOrDefault(incident.Kind);
+        var ranges = await dlq.ClaimsAsync(incident.SignalId, ct);
+        string? why;
+        RemediationProposal? proposal = null;
+        if (target is null)
+        {
+            why = $"{incident.Kind} is not an allow-listed DLQ topic";
+        }
+        else if (ranges.Count == 0)
+        {
+            why = "the incident has no claimed DLQ offsets";
+        }
+        else
+        {
+            proposal = DlqProposalBuilder.Build(incident.IncidentId, incident.Kind, target, ranges, fixes, out why);
+        }
+
+        if (proposal is null)
+        {
+            await EscalateAsync(incident.IncidentId, "nothing to replay: " + why, context, ct);
+        }
+
+        return proposal;
     }
 }

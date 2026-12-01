@@ -4,6 +4,7 @@ using Vigil.Orchestrator;
 using Vigil.Orchestrator.Agents;
 using Vigil.Orchestrator.Api;
 using Vigil.Orchestrator.Contracts;
+using Vigil.Orchestrator.Dlq;
 using Vigil.Orchestrator.Executor;
 using Vigil.Orchestrator.Ingest;
 using Vigil.Orchestrator.Messaging;
@@ -36,6 +37,7 @@ builder.Services.AddSingleton<IncidentStore>();
 builder.Services.AddSingleton<PostgresCheckpointStore>();
 
 builder.Services.AddHttpClient(AgentDirectory.RcaAgent, c => c.Timeout = TimeSpan.FromSeconds(30));
+builder.Services.AddHttpClient(AgentDirectory.DlqAgent, c => c.Timeout = TimeSpan.FromSeconds(30));
 builder.Services.AddSingleton<IAgentDirectory, AgentDirectory>();
 builder.Services.AddSingleton<IncidentWorkflowFactory>();
 
@@ -62,6 +64,16 @@ builder.Services.AddSingleton<IClusterAdapter>(sp =>
         var other => throw new InvalidOperationException($"Orchestrator__ExecutorAdapter must be 'docker' or 'none', not '{other}'"),
     });
 
+// Phase 5: DLQ skill (watcher, replay ledger, Kafka replays, consumer schemas from the registry).
+builder.Services.AddSingleton<DlqStore>();
+builder.Services.AddSingleton<IDlqKafka, DlqKafka>();
+builder.Services.AddHttpClient(ApicurioSchemaSource.HttpClientName, (sp, c) =>
+{
+    c.BaseAddress = sp.GetRequiredService<IOptions<OrchestratorOptions>>().Value.ApicurioUrl;
+    c.Timeout = TimeSpan.FromSeconds(15);
+});
+builder.Services.AddSingleton<IConsumerSchemaSource>(sp => new ApicurioSchemaSource(sp.GetRequiredService<IHttpClientFactory>().CreateClient(ApicurioSchemaSource.HttpClientName)));
+
 // Order matters: migrations finish before the workers start.
 builder.Services.AddHostedService<MigrationHostedService>();
 builder.Services.AddSingleton<IncidentRunner>();
@@ -69,6 +81,8 @@ builder.Services.AddHostedService(sp => sp.GetRequiredService<IncidentRunner>())
 builder.Services.AddHostedService<SignalConsumer>();
 builder.Services.AddHostedService<DecisionConsumer>();
 builder.Services.AddHostedService<OutboxPublisher>();
+builder.Services.AddSingleton<DlqWatcher>();
+builder.Services.AddHostedService(sp => sp.GetRequiredService<DlqWatcher>());
 
 builder.Services.AddHealthChecks().AddCheck<PostgresHealthCheck>("postgres", tags: [ServiceDefaultsExtensions.ReadyTag]);
 

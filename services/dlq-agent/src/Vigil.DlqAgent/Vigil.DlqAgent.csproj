@@ -1,7 +1,22 @@
 <Project Sdk="Microsoft.NET.Sdk.Web">
-  <!-- DLQ triage agent (A2A server). Phase 0 skeleton. -->
+  <!-- DLQ triage agent (A2A server). Samples a DLQ via mcp-tools, clusters, proposes and validates DlqFix. Read-only. -->
   <ItemGroup>
     <ProjectReference Include="../../../../libs/dotnet/Vigil.ServiceDefaults/Vigil.ServiceDefaults.csproj" />
     <ProjectReference Include="../../../../contracts/generated/csharp/Vigil.Contracts/Vigil.Contracts.csproj" />
+    <ProjectReference Include="../../../../libs/dotnet/Vigil.Dlq/Vigil.Dlq.csproj" />
+  </ItemGroup>
+  <ItemGroup>
+    <PackageReference Include="A2A.AspNetCore" />
+    <PackageReference Include="ModelContextProtocol" />
+    <PackageReference Include="Microsoft.Agents.AI" />
+    <PackageReference Include="Microsoft.Agents.AI.OpenAI" />
+    <PackageReference Include="NJsonSchema" />
+  </ItemGroup>
+  <ItemGroup>
+    <!-- Contract bundle for boundary validation (request in, DlqFix/AgentStep out). -->
+    <Content Include="../../../../contracts/generated/vigil.bundle.json" Link="contracts/vigil.bundle.json" CopyToOutputDirectory="PreserveNewest" CopyToPublishDirectory="PreserveNewest" />
+  </ItemGroup>
+  <ItemGroup>
+    <InternalsVisibleTo Include="Vigil.DlqAgent.Tests" />
   </ItemGroup>
 </Project>
