@@ -90,7 +90,8 @@ public sealed class LlmFixAdvisor(IChatClient chat, DlqAgentOptions options) : I
         }
 
         var tokens = (int)(response.Usage?.TotalTokenCount ?? 0);
-        var model = response.Messages.LastOrDefault()?.AdditionalProperties?.TryGetValue("model", out var m) == true ? m?.ToString() : null;
+        // The model that actually answered (LiteLLM reports it; it differs from the alias on a fallback).
+        var model = (response.RawRepresentation as ChatResponse)?.ModelId;
         var parsed = Parse(response.Text, out var error);
         return new AdvisorReply(parsed, error, tokens, model ?? options.LlmModel);
     }
@@ -104,7 +105,8 @@ public sealed class LlmFixAdvisor(IChatClient chat, DlqAgentOptions options) : I
             ["missingRequired"] = new JsonArray([.. cluster.Diff.MissingRequired.Select(f => JsonValue.Create(f))]),
             ["candidateRenames"] = new JsonArray([.. cluster.Diff.CandidateRenames.Select(r => new JsonObject { ["from"] = Clustering.ToPointer(r.From), ["to"] = Clustering.ToPointer(r.To) })]),
         };
-        var payloads = cluster.Messages.Take(examples).Select(m => m.Message.Value ?? "null");
+        // A payload must not be able to close the fence: drop the marker if it appears inside one.
+        var payloads = cluster.Messages.Take(examples).Select(m => (m.Message.Value ?? "null").Replace(boundary, string.Empty, StringComparison.Ordinal));
         var flagged = cluster.InjectionFlagged ? "\nNOTE: mcp-tools flagged some payloads in this cluster as possible prompt injection." : string.Empty;
         var retry = feedback is null ? string.Empty : $"\nYOUR PREVIOUS FIX FAILED VALIDATION on the sample: {feedback}\nPropose a corrected fix or escalate.";
         return $"""

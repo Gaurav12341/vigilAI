@@ -30,6 +30,25 @@ test("an incident's detail page shows its state history and timeline", async ({
   await expect(page.getByText("Investigation")).toBeVisible();
 });
 
+test("a DLQ incident shows the triage card with fixes and ledger counts", async ({
+  page,
+  request,
+}) => {
+  const incidents = (await (await request.get("/api/incidents")).json()) as {
+    incidentId: string;
+    skill: string;
+    state: string;
+  }[];
+  const dlq = incidents.find((i) => i.skill === "dlq" && i.state === "Resolved");
+  test.skip(!dlq, "no resolved DLQ incident in this stack yet");
+  await page.goto(`/incidents/${dlq!.incidentId}`);
+  const card = page.getByTestId("dlq-card");
+  await expect(card).toBeVisible();
+  await expect(card.getByText("Dead-letter triage")).toBeVisible();
+  await expect(card.getByTestId("dlq-ledger")).toBeVisible();
+  await expect(page.getByTestId("action-card")).toContainText("Succeeded");
+});
+
 test("unknown incident is a 404 page", async ({ page }) => {
   const res = await page.goto("/incidents/inc-does-not-exist");
   expect(res?.status()).toBe(404);

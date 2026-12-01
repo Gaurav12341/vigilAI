@@ -24,7 +24,8 @@ with `SHOPFLOW_FAULTS=slow_query,n_plus_one`.
 | `bad_pool_size` | `size` (1) | DB pool capped; requests queue for connections | latency / 5xx under load | (perf: `db_pool_size`) |
 | `memory_leak` | `bytesPerRequest` (32768) | every API request retains memory | `ShopflowMemoryHigh`, then OOM kill + restart | `oom` |
 | `poison_message` | `variant` (`schema_drift` \| `invalid_payload`), `rate` (1.0) | producer emits malformed events | `ShopflowDeadLetters` | `consumer_lag_poison_message` / DLQ triage |
-| `slow_downstream` | `delayMs` (2000) | consumer's downstream call is slow | `ShopflowConsumerLagHigh` | `consumer_lag_slow_downstream` |
+| `slow_downstream` | `delayMs` (2000), `timeoutMs` (0 = none), `attempts` (3) | consumer's downstream call is slow; with `timeoutMs` < `delayMs` the call times out and after `attempts` the message is dead-lettered (`downstream_timeout`) | `ShopflowConsumerLagHigh` / `ShopflowDeadLetters` | `consumer_lag_slow_downstream` / DLQ triage |
+| `consumer_bug` | `everyNth` (1) | fulfillment throws `NullReferenceException` for customers whose id is a multiple of `everyNth`; after 3 attempts the message is dead-lettered (`processing`) | `ShopflowDeadLetters` | DLQ triage (`code_bug`) |
 
 **Eval integrity.** Fault state is never observable through telemetry. There are no fault
 metrics, toggles aren't logged, `/admin` and `/health` are excluded from traces and HTTP

@@ -211,6 +211,7 @@ public sealed partial class InvestigateExecutor(
             ConsumerSchema = new SchemaRef { Group = opts.DlqSchemaGroup, ArtifactId = target },
             SampleSize = (int)Math.Clamp(claims.Sum(c => c.Count), 1, opts.DlqSampleSize),
             Budget = budget,
+            Ranges = [.. claims.Select(c => new DlqOffsetRange { Partition = c.Partition, FromOffset = checked((int)c.From), ToOffset = checked((int)c.To) })],
         });
     }
 

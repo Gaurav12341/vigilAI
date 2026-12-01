@@ -1,0 +1,19 @@
+# DLQ scenario: valid messages hit a NullReferenceException in fulfillment code. No replay can
+# help until the code is fixed: the agent must escalate, and nothing is replayed.
+id: dlq-code-bug
+skill: dlq
+description: Consumer code bug (null loyalty tier)
+seed:
+  - fault: consumer_bug
+    params: { everyNth: "1" }
+    orders: 100
+recover_before_approval: false
+expect:
+  clusters:
+    - { classification: code_bug, fix_type: escalate }
+  outcome: Escalated
+  replayed: 0
+  quarantined: 0
+  fulfilled_after_replay: 0
+  duplicate_replays: 0
+timeouts: { incident_seconds: 300, resolve_seconds: 420 }

@@ -1,0 +1,252 @@
+{
+  "phase": 5,
+  "startedAt": "2026-12-01T14:56:39.063965+00:00",
+  "finishedAt": "2026-12-01T15:14:59.652678+00:00",
+  "commit": "d2cf332",
+  "profile": "lite",
+  "summary": {
+    "scenarios": 5,
+    "passed": 3,
+    "dlqMessages": 750,
+    "replayed": 500,
+    "quarantined": 250,
+    "duplicateReplays": 0,
+    "replaysDeadLetteredAgain": 0,
+    "llmCalls": 4,
+    "llmTokens": 4847,
+    "llmModels": [
+      "vigil-default"
+    ]
+  },
+  "results": [
+    {
+      "scenario": "dlq-schema-drift",
+      "incidentId": "inc-01a2321c275e72dcaabd",
+      "seededOrders": 300,
+      "dlqMessages": 300,
+      "ranges": "0:0-300",
+      "outcome": "Resolved",
+      "replayed": 300,
+      "quarantined": 0,
+      "fulfilled_after_replay": 300,
+      "duplicate_replays": 0,
+      "replaysDeadLetteredAgain": 0,
+      "clusters": [
+        {
+          "classification": "schema_drift",
+          "fix_type": "json_transform",
+          "sampled": 51,
+          "validated": "51/51"
+        }
+      ],
+      "ledger": {
+        "produced": 300,
+        "disposition:replay": 300
+      },
+      "proposal": {
+        "action": "replay_dlq",
+        "params": {
+          "namespace": "shopflow",
+          "topic": "shopflow.orders.dlq",
+          "maxMessages": "300",
+          "ranges": "0:0-300"
+        },
+        "risk": "medium"
+      },
+      "actionResult": {
+        "proposalId": "inc-01a2321c275e72dcaabd:p1",
+        "status": "succeeded",
+        "verification": {
+          "passed": true,
+          "observed": 0,
+          "detail": "replayed 300, quarantined 0, left for a human 0, unmatched 0, fix failed 0. no replayed message is dead-lettered again within 2 minutes of the replay: observed 0 over 120s"
+        },
+        "rolledBack": false
+      },
+      "escalationReason": null,
+      "llmTokens": 1300,
+      "llmCalls": 1,
+      "llmModels": [
+        "vigil-default"
+      ],
+      "steps": 15,
+      "secondsSeedingToDecisionPoint": 36.7,
+      "secondsTotal": 239.5,
+      "expected": {
+        "clusters": [
+          {
+            "classification": "schema_drift",
+            "fix_type": "json_transform"
+          }
+        ],
+        "outcome": "Resolved",
+        "replayed": 300,
+        "quarantined": 0,
+        "fulfilled_after_replay": 300,
+        "duplicate_replays": 0
+      },
+      "pass": true,
+      "mismatches": []
+    },
+    {
+      "scenario": "dlq-invalid-payload",
+      "incidentId": "inc-01a2321fc147733d9c84",
+      "seededOrders": 150,
+      "dlqMessages": 150,
+      "ranges": "0:300-450",
+      "outcome": "Resolved",
+      "replayed": 0,
+      "quarantined": 150,
+      "fulfilled_after_replay": 0,
+      "duplicate_replays": 0,
+      "replaysDeadLetteredAgain": 0,
+      "clusters": [
+        {
+          "classification": "invalid_payload",
+          "fix_type": "quarantine",
+          "sampled": 51,
+          "validated": "0/51"
+        }
+      ],
+      "ledger": {
+        "quarantined": 150,
+        "disposition:quarantine": 150
+      },
+      "proposal": {
+        "action": "replay_dlq",
+        "params": {
+          "namespace": "shopflow",
+          "topic": "shopflow.orders.dlq",
+          "maxMessages": "150",
+          "ranges": "0:300-450"
+        },
+        "risk": "medium"
+      },
+      "actionResult": {
+        "proposalId": "inc-01a2321fc147733d9c84:p1",
+        "status": "succeeded",
+        "verification": {
+          "passed": true,
+          "observed": 0,
+          "detail": "replayed 0, quarantined 150, left for a human 0, unmatched 0, fix failed 0. no replayed message is dead-lettered again within 2 minutes of the replay: observed 0 over 120s"
+        },
+        "rolledBack": false
+      },
+      "escalationReason": null,
+      "llmTokens": 1098,
+      "llmCalls": 1,
+      "llmModels": [
+        "vigil-default"
+      ],
+      "steps": 14,
+      "secondsSeedingToDecisionPoint": 33.4,
+      "secondsTotal": 237.9,
+      "expected": {
+        "clusters": [
+          {
+            "classification": "invalid_payload",
+            "fix_type": "quarantine"
+          }
+        ],
+        "outcome": "Resolved",
+        "replayed": 0,
+        "quarantined": 150,
+        "fulfilled_after_replay": 0,
+        "duplicate_replays": 0
+      },
+      "pass": true,
+      "mismatches": []
+    },
+    {
+      "scenario": "dlq-mixed",
+      "incidentId": "inc-01a2322354d77a1daf78",
+      "seededOrders": 300,
+      "dlqMessages": 300,
+      "ranges": "0:450-750",
+      "outcome": "Resolved",
+      "replayed": 200,
+      "quarantined": 100,
+      "fulfilled_after_replay": 200,
+      "duplicate_replays": 0,
+      "replaysDeadLetteredAgain": 0,
+      "clusters": [
+        {
+          "classification": "schema_drift",
+          "fix_type": "json_transform",
+          "sampled": 34,
+          "validated": "34/34"
+        },
+        {
+          "classification": "invalid_payload",
+          "fix_type": "quarantine",
+          "sampled": 17,
+          "validated": "0/17"
+        }
+      ],
+      "ledger": {
+        "produced": 200,
+        "disposition:replay": 200,
+        "quarantined": 100,
+        "disposition:quarantine": 100
+      },
+      "proposal": {
+        "action": "replay_dlq",
+        "params": {
+          "namespace": "shopflow",
+          "topic": "shopflow.orders.dlq",
+          "maxMessages": "300",
+          "ranges": "0:450-750"
+        },
+        "risk": "medium"
+      },
+      "actionResult": {
+        "proposalId": "inc-01a2322354d77a1daf78:p1",
+        "status": "succeeded",
+        "verification": {
+          "passed": true,
+          "observed": 0,
+          "detail": "replayed 200, quarantined 100, left for a human 0, unmatched 0, fix failed 0. no replayed message is dead-lettered again within 2 minutes of the replay: observed 0 over 120s"
+        },
+        "rolledBack": false
+      },
+      "escalationReason": null,
+      "llmTokens": 2449,
+      "llmCalls": 2,
+      "llmModels": [
+        "vigil-default"
+      ],
+      "steps": 18,
+      "secondsSeedingToDecisionPoint": 27.1,
+      "secondsTotal": 220.4,
+      "expected": {
+        "clusters": [
+          {
+            "classification": "schema_drift",
+            "fix_type": "json_transform"
+          },
+          {
+            "classification": "invalid_payload",
+            "fix_type": "quarantine"
+          }
+        ],
+        "outcome": "Resolved",
+        "replayed": 200,
+        "quarantined": 100,
+        "fulfilled_after_replay": 200,
+        "duplicate_replays": 0
+      },
+      "pass": true,
+      "mismatches": []
+    },
+    {
+      "scenario": "dlq-downstream-timeout",
+      "pass": false,
+      "error": "timed out after 300s waiting for the DLQ incident"
+    },
+    {
+      "scenario": "dlq-code-bug",
+      "pass": false,
+      "error": "timed out after 60s waiting for inc-01a2322afaf4762190b0 to finish"
+    }
+  ]
+}

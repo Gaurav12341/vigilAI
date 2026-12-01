@@ -1,0 +1,24 @@
+# DLQ scenario: two failure clusters in one burst (drift first, then invalid payloads). The
+# agent must sample across the claimed range to see both; the executor replays one cluster and
+# quarantines the other.
+id: dlq-mixed
+skill: dlq
+description: Schema drift and invalid payloads in one incident
+seed:
+  - fault: poison_message
+    params: { variant: schema_drift, rate: "1.0" }
+    orders: 200
+  - fault: poison_message
+    params: { variant: invalid_payload, rate: "1.0" }
+    orders: 100
+recover_before_approval: true
+expect:
+  clusters:
+    - { classification: schema_drift, fix_type: json_transform }
+    - { classification: invalid_payload, fix_type: quarantine }
+  outcome: Resolved
+  replayed: 200
+  quarantined: 100
+  fulfilled_after_replay: 200
+  duplicate_replays: 0
+timeouts: { incident_seconds: 240, resolve_seconds: 420 }

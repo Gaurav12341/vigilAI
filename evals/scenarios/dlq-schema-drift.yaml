@@ -1,0 +1,20 @@
+# DLQ scenario: a "v2" producer renamed fields to snake_case. Every message fails the consumer's
+# deserialization. A declarative rename fixes it; replays must pass the consumer schema.
+id: dlq-schema-drift
+skill: dlq
+description: Producer schema drift (customerId → customer_id, unitPrice → unit_price)
+seed:
+  - fault: poison_message
+    params: { variant: schema_drift, rate: "1.0" }
+    orders: 300
+# The producer is fixed (fault off) before the replay is approved.
+recover_before_approval: true
+expect:
+  clusters:
+    - { classification: schema_drift, fix_type: json_transform }
+  outcome: Resolved
+  replayed: 300
+  quarantined: 0
+  fulfilled_after_replay: 300
+  duplicate_replays: 0
+timeouts: { incident_seconds: 240, resolve_seconds: 420 }

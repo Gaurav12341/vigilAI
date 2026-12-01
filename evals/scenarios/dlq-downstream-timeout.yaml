@@ -1,0 +1,19 @@
+# DLQ scenario: the warehouse call times out (300 ms > the consumer's 100 ms timeout) twice, so
+# valid messages are dead-lettered. Once the downstream recovers, replaying them unchanged works.
+id: dlq-downstream-timeout
+skill: dlq
+description: Downstream timeouts dead-letter valid messages
+seed:
+  - fault: slow_downstream
+    params: { delayMs: "300", timeoutMs: "100", attempts: "2" }
+    orders: 150
+recover_before_approval: true
+expect:
+  clusters:
+    - { classification: downstream_timeout, fix_type: retry_with_backoff }
+  outcome: Resolved
+  replayed: 150
+  quarantined: 0
+  fulfilled_after_replay: 150
+  duplicate_replays: 0
+timeouts: { incident_seconds: 300, resolve_seconds: 420 }

@@ -179,6 +179,18 @@ describe("ConfluentKafkaReader (real broker)", () => {
     expect(messages.map((m) => m.offset)).toEqual([0, 1, 2]);
   });
 
+  it("peeks a window of one partition from a start offset", async () => {
+    const { messages } = await reader.peek(DLQ, 4, "latest", { partition: 0, offset: 12 });
+    expect(messages.map((m) => m.offset)).toEqual([12, 13, 14, 15]);
+    const tail = await reader.peek(DLQ, 10, "latest", { partition: 0, offset: 27 });
+    expect(tail.messages.map((m) => m.offset)).toEqual([27, 28, 29]);
+  });
+
+  it("rejects an offset without a partition", async () => {
+    const r = await mcp.call("kafka.peek_dlq", { topic: DLQ, offset: 3 });
+    expect(r.isError).toBe(true);
+  });
+
   it("peeking moves no offsets and creates no consumer group", async () => {
     await reader.peek(DLQ, 50, "earliest");
     const { groups } = await admin.listGroups();

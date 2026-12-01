@@ -85,24 +85,7 @@ public sealed class IntegrationTests(ShopflowFixture fixture) : IAsyncLifetime
         await SetFaultAsync("poison_message", new() { ["variant"] = "schema_drift" });
         var order = await PlaceOrderAsync();
 
-        using var consumer = new ConsumerBuilder<string, byte[]>(new ConsumerConfig
-        {
-            BootstrapServers = fixture.KafkaBootstrap,
-            GroupId = $"test-{Guid.NewGuid()}",
-            AutoOffsetReset = AutoOffsetReset.Earliest,
-        }).Build();
-        consumer.Subscribe("shopflow.orders.dlq");
-
-        ConsumeResult<string, byte[]>? found = null;
-        var sw = Stopwatch.StartNew();
-        while (found is null && sw.Elapsed < TimeSpan.FromSeconds(60))
-        {
-            var r = consumer.Consume(TimeSpan.FromSeconds(1));
-            if (r?.Message.Key == order.Id.ToString())
-            {
-                found = r;
-            }
-        }
+        var found = FindInDlq(order.Id);
 
         Assert.NotNull(found);
         string Header(string k) => Encoding.UTF8.GetString(found.Message.Headers.GetLastBytes(k));
@@ -110,6 +93,34 @@ public sealed class IntegrationTests(ShopflowFixture fixture) : IAsyncLifetime
         Assert.Equal("shopflow.orders.v1", Header("x-original-topic"));
         Assert.Contains("customer_id", Encoding.UTF8.GetString(found.Message.Value), StringComparison.Ordinal);
         Assert.Equal("PLACED", (await GetOrderAsync(order.Id))!.Status); // never fulfilled
+    }
+
+    [Fact]
+    public async Task DownstreamTimeoutsAreDeadLetteredAfterTheConfiguredAttempts()
+    {
+        await SetFaultAsync("slow_downstream", new() { ["delayMs"] = "300", ["timeoutMs"] = "50", ["attempts"] = "2" });
+        var order = await PlaceOrderAsync();
+
+        var found = FindInDlq(order.Id);
+
+        Assert.NotNull(found);
+        Assert.Equal("downstream_timeout", Encoding.UTF8.GetString(found.Message.Headers.GetLastBytes("x-error-type")));
+        Assert.Equal("warehouse reservation call timed out after 50 ms (2 attempts)", Encoding.UTF8.GetString(found.Message.Headers.GetLastBytes("x-error-message")));
+        Assert.Equal("PLACED", (await GetOrderAsync(order.Id))!.Status);
+    }
+
+    [Fact]
+    public async Task AConsumerBugIsDeadLetteredAsAProcessingError()
+    {
+        await SetFaultAsync("consumer_bug", new() { ["everyNth"] = "1" });
+        var order = await PlaceOrderAsync();
+
+        var found = FindInDlq(order.Id);
+
+        Assert.NotNull(found);
+        Assert.Equal("processing", Encoding.UTF8.GetString(found.Message.Headers.GetLastBytes("x-error-type")));
+        Assert.StartsWith("NullReferenceException:", Encoding.UTF8.GetString(found.Message.Headers.GetLastBytes("x-error-message")), StringComparison.Ordinal);
+        Assert.Equal("PLACED", (await GetOrderAsync(order.Id))!.Status);
     }
 
     [Fact]
@@ -169,6 +180,28 @@ public sealed class IntegrationTests(ShopflowFixture fixture) : IAsyncLifetime
             new { customerId = WritingCustomerId, items = new[] { new { sku = "SKU-42", quantity = 2, unitPrice = 9.5m } } }, Ct);
         resp.EnsureSuccessStatusCode();
         return (await resp.Content.ReadFromJsonAsync<Order>(Ct))!;
+    }
+
+    private ConsumeResult<string, byte[]>? FindInDlq(Guid orderId)
+    {
+        using var consumer = new ConsumerBuilder<string, byte[]>(new ConsumerConfig
+        {
+            BootstrapServers = fixture.KafkaBootstrap,
+            GroupId = $"test-{Guid.NewGuid()}",
+            AutoOffsetReset = AutoOffsetReset.Earliest,
+        }).Build();
+        consumer.Subscribe("shopflow.orders.dlq");
+        var sw = Stopwatch.StartNew();
+        while (sw.Elapsed < TimeSpan.FromSeconds(60))
+        {
+            var r = consumer.Consume(TimeSpan.FromSeconds(1));
+            if (r?.Message.Key == orderId.ToString())
+            {
+                return r;
+            }
+        }
+
+        return null;
     }
 
     private async Task<Order?> GetOrderAsync(Guid id)

@@ -133,7 +133,7 @@ traffic: ## Drive shopflow with k6 (DURATION=3m VUS=10)
 
 FAULT ?= slow_query
 .PHONY: fault-on fault-off faults
-fault-on: ## Enable a shopflow fault (FAULT=slow_query|memory_leak|poison_message|n_plus_one|bad_pool_size|slow_downstream)
+fault-on: ## Enable a shopflow fault (FAULT=slow_query|memory_leak|poison_message|n_plus_one|bad_pool_size|slow_downstream|consumer_bug)
 	curl -fsS -X PUT -H 'Content-Type: application/json' -H "X-Admin-Token: $${SHOPFLOW_ADMIN_TOKEN:-}" -d '{"enabled": true}' http://localhost:8090/admin/faults/$(FAULT); echo
 fault-off: ## Disable all shopflow faults
 	curl -fsS -X DELETE -H "X-Admin-Token: $${SHOPFLOW_ADMIN_TOKEN:-}" http://localhost:8090/admin/faults; echo "faults reset"
@@ -166,6 +166,10 @@ demo-phase3: ## Phase 3 acceptance: OOM -> alert -> Diagnosis; orchestrator kill
 .PHONY: demo-phase4
 demo-phase4: ## Phase 4 acceptance: OOM -> proposal -> orchestrator kill while awaiting approval -> approve -> executor fix -> verified (~10 min, asks before using the LLM; DECISION=rejected to test rejection)
 	scripts/demo-phase4.sh
+
+.PHONY: demo-phase5
+demo-phase5: ## Phase 5 acceptance: 5 DLQ scenarios (seed → triage → approve in console → replay → 0 duplicates) (~25 min, REAL LLM, asks first; SCENARIOS="dlq-mixed ...")
+	uv run --frozen python scripts/demo-phase5.py $(SCENARIOS)
 
 .PHONY: decide
 decide: ## Approve/reject an incident's proposal from the CLI (ID=inc-... DECISION=approved|rejected)

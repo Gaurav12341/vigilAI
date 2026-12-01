@@ -64,6 +64,8 @@ known-first-party = ["vigil_contracts", "vigil_service", "vigil_eval", "rca_agen
 "**/tests/**" = ["S101"]
 # Prompt text is prose; wrapping it mid-sentence would hurt readability.
 "services/rca-agent/src/rca_agent/prompts.py" = ["E501"]
+# Acceptance script: fixed localhost URLs, fixed docker/git commands, random test orders.
+"scripts/demo-phase5.py" = ["S310", "S311", "S603", "S607"]
 
 [tool.mypy]
 strict = true

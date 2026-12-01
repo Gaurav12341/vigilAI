@@ -38,9 +38,26 @@
       "maximum": 50,
       "description": "Upper bound on DLQ messages the agent may read."
     },
-    "budget": { "$ref": "investigation-request.v1.schema.json#/$defs/InvestigationBudget" }
+    "budget": { "$ref": "investigation-request.v1.schema.json#/$defs/InvestigationBudget" },
+    "ranges": {
+      "type": "array",
+      "items": { "$ref": "#/$defs/DlqOffsetRange" },
+      "description": "The DLQ offsets this incident claimed; the agent samples across them. Omitted = the newest messages."
+    }
   },
   "$defs": {
+    "DlqOffsetRange": {
+      "title": "DlqOffsetRange",
+      "description": "Offsets [fromOffset, toOffset) of one partition.",
+      "type": "object",
+      "additionalProperties": false,
+      "required": ["partition", "fromOffset", "toOffset"],
+      "properties": {
+        "partition": { "type": "integer", "minimum": 0 },
+        "fromOffset": { "type": "integer", "minimum": 0 },
+        "toOffset": { "type": "integer", "minimum": 0 }
+      }
+    },
     "SchemaRef": {
       "title": "SchemaRef",
       "description": "A schema in the registry (Apicurio): the consumer's contract a fixed message must pass.",

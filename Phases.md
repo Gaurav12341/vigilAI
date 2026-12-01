@@ -6,12 +6,13 @@ build logs go to [docs/phases/history.md](docs/phases/history.md), gotchas and p
 
 ## Current status
 
-_Last updated: 2026-12-01, end of Phase 5a (dlq-agent, DLQ watcher, replay ledger; tested, not yet run live)._
+_Last updated: 2026-12-01, end of Phase 5 (dlq-agent + replay ledger, live acceptance on the lite stack)._
 
 | | |
 |---|---|
-| **Done** | Phases 0–4 ✅. Phase 4 acceptance: [phase4-20261130T191549Z.json](docs/acceptance/phase4-20261130T191549Z.json) (11/11 checks, Resolved, 3,744 tokens; see the lite caveat below). Earlier run [phase4-20261130T190358Z.json](docs/acceptance/phase4-20261130T190358Z.json) failed its dry run (no CPU limit on shopflow, fixed) |
-| **In progress** | **Phase 5** (dlq-agent + replay ledger). **5a done** (code + tests, see below). **Next: 5b**: live DLQ scenarios on the lite stack (seed → triage → approve → replay → duplicate count), console view of DLQ incidents (fixes + ledger counts), `evals/scenarios/dlq-*.yaml`, docs. Ask the owner before the live run (it calls the LLM once or twice per cluster) |
+| **Phase 4** | Phase 4 acceptance: [phase4-20261130T191549Z.json](docs/acceptance/phase4-20261130T191549Z.json) (11/11 checks, Resolved, 3,744 tokens; see the lite caveat below). Earlier run [phase4-20261130T190358Z.json](docs/acceptance/phase4-20261130T190358Z.json) failed its dry run (no CPU limit on shopflow, fixed) |
+| **Done** | Phases 0–5 ✅. Phase 5 acceptance (real LLM, lite): all 5 DLQ scenarios pass, **0 duplicate replays**, 1,000 seeded dead letters: [phase5-20261201T145639Z.json](docs/acceptance/phase5-20261201T145639Z.json) (drift, invalid, mixed pass; timeout + code-bug failed on a scenario-isolation bug, see below) + rerun [phase5-20261201T152119Z.json](docs/acceptance/phase5-20261201T152119Z.json) (timeout, code-bug pass) |
+| **Next** | **Phase 6: perf-agent (Python) + k6** (statistically significant p99 improvement on the seeded pool-size bug) |
 | **Plan changes (owner, 2026-11-28)** | Argo CD, Strimzi and Chaos Mesh dropped; the kind profile is minimal (Phase 8); console polish merged into Phase 4 (Phase 7 gone); real-LLM evals budgeted to ~10 investigations on Groq (CLAUDE.md §9) |
 | **LLM** | Groq free tier only for evals (~200K tokens/day, 8K/min). rca-agent now runs a no-LLM baseline evidence pack and prompt-cache-friendly prompts; tokens per investigation measured **2,850 and 3,744** in the two Phase 4 demo runs, plus an unplanned `ShopflowHighLatency` investigation during run 1 that used **18,061** (n=3; was ~42K before the cuts). Any alert starts an investigation while the stack is up: `make down` when idle. That latency incident (`inc-01a22dd94dad7de98664`) is still AwaitingApproval for the owner to try in the console. Ask the owner before any real-LLM run |
 
@@ -24,7 +25,8 @@ make incidents               # orchestrator API
 make ci                      # on the 2-core Codespace: `make down` first (memory)
 ```
 
-Demos: `make demo-phase1` (alert → trace), `make demo-phase2` (all MCP tools),
+Demos: `make demo-phase5` (5 DLQ scenarios, ~25 min, **real LLM**, asks first; `SCENARIOS="dlq-mixed"`
+for one), `make demo-phase1` (alert → trace), `make demo-phase2` (all MCP tools),
 `make demo-phase3` (OOM → Diagnosis, orchestrator SIGKILL + resume, cross-language trace;
 **uses the LLM**, ask first), `make demo-phase4` (OOM → proposal → SIGKILL while awaiting approval
 → approve in the console → executor fix → verified; **uses the LLM**, the script asks; `MANUAL=1` lets
@@ -54,6 +56,46 @@ Postgres :5432.
 - Contracts: edit `contracts/schemas`, `make contracts`, never hand-edit generated code.
 - Agent Framework checkpoints are stored verbatim (`text`); A2A numbers arrive as doubles;
   mcp 2.x uses httpx2 (manual `traceparent`); A2A polls must not carry the incident trace.
+
+### Phase 5b ✅ (live DLQ scenarios, console, shopflow faults)
+
+**Owner decisions (2026-12-01):** live acceptance with the real LLM on all 5 scenarios; timeout and
+code-bug dead letters come from new shopflow fault paths (not seeded directly).
+
+- **shopflow:** `slow_downstream` gains `timeoutMs`/`attempts` (timeouts → DLQ `downstream_timeout`);
+  new fault `consumer_bug` (a real `NullReferenceException` → DLQ `processing` after 3 attempts).
+  Non-transient consumer errors are now dead-lettered after 3 attempts instead of retried forever.
+- **mcp-tools:** `kafka.peek_dlq` takes `partition` + `offset` (a window of one partition).
+  `DlqTriageRequest.ranges` (optional) carries the claimed offsets; dlq-agent samples start, middle
+  and end of the range (≤ tool budget), so an older cluster in a burst is seen (`dlq-mixed`: 34 drift
+  + 17 invalid sampled out of 300).
+- **Watcher:** claims when the DLQ has been *quiet* for 20 s (burst ended), at 1,000 messages, or after 5 min.
+- **Console:** "Dead-letter triage" card (fixes, validation, transforms, ledger counts); Playwright
+  smoke checks it on a resolved DLQ incident.
+- **Scenarios:** `evals/scenarios/dlq-*.yaml` (5, 1,000 dead letters): drift 300, invalid 150, mixed
+  200+100, timeout 150, code bug 100. `scripts/demo-phase5.py` seeds through shopflow, approves in the
+  console (BFF), reads Kafka back (duplicate replay ids, replays dead-lettered again), checks orders
+  are FULFILLED, silences shopflow alerts during the run (no RCA spend) and writes raw JSON.
+
+**Acceptance (2026-12-01, real LLM through LiteLLM `vigil-default`, n=1 run per scenario):**
+
+| Scenario | Outcome | Clusters (LLM) | Replayed | Quarantined | Orders fulfilled | Duplicates |
+|---|---|---|---|---|---|---|
+| dlq-schema-drift | Resolved | schema_drift → json_transform (51/51 valid) | 300 | 0 | 300/300 | 0 |
+| dlq-invalid-payload | Resolved | invalid_payload → quarantine | 0 | 150 | 0/150 (expected) | 0 |
+| dlq-mixed | Resolved | drift → json_transform (34/34), invalid → quarantine | 200 | 100 | 200/300 (expected) | 0 |
+| dlq-downstream-timeout | Resolved | downstream_timeout → retry_with_backoff (51/51) | 150 | 0 | 150/150 | 0 |
+| dlq-code-bug | Escalated | code_bug → escalate | 0 | 0 | 0/100 (expected) | 0 |
+
+6 LLM calls, 7,035 tokens for the 5 passing runs (1,091–1,300 per call); 0 replays dead-lettered
+again. **First-run failures, kept in the record:** shopflow treated the new `DownstreamTimeoutException`
+as a transient outage (2 s backoff), so timeout seeding was slow and its leftovers merged into the
+code-bug incident (151 messages, 2 clusters, both classified correctly by the LLM). Its replays hit
+the still-active consumer bug, and verification correctly failed the incident (137 replays
+dead-lettered again → `Failed`, not `Resolved`); the backlog then escalated as code_bug. Fixed
+(short pause for timeouts; the script drains the consumer and clears backlog between scenarios) and
+rerun. Across the session: 9 LLM calls, 10,424 tokens. **Caveat:** the recorded model is the LiteLLM
+alias `vigil-default`; which provider answered is not captured yet (Phase 9 backlog item).
 
 ### Phase 5a ✅ (dlq-agent, watcher, replay ledger)
 
@@ -86,10 +128,6 @@ replay through the ledger with **0 duplicates, also across crashes** → verifie
   `register-schemas.sh` registers `shopflow/shopflow.orders.v1`.
 - Tests: Vigil.Dlq 23, dlq-agent 18 (incl. A2A round trip through the SDK), orchestrator 93 + 12 DLQ unit
   (4 DLQ integration on Testcontainers). Whole .NET suite: 183 passed.
-
-**5a gaps:** not run on the live stack yet; the console shows DLQ incidents only through the generic
-timeline/proposal views; `downstream_timeout`/`code_bug` clusters can't be produced by shopflow yet
-(5b: decide between a shopflow fault and seeding the DLQ directly); no DLQ eval scenarios yet.
 
 ### Phase 4 ✅ (4a orchestrator, 4b console)
 
@@ -146,7 +184,12 @@ correctly refused by the dry run because shopflow had no CPU limit; compose now 
 - No auth on `/mcp`, `/a2a`, orchestrator API (compose network only); add tokens on kind (Phase 8).
 - Kafka read-only for mcp-tools is enforced in code (no broker ACLs, also not on kind).
 - mcp-tools load runs are in memory; `k8s.*` tested against a fake API until Phase 8.
-- LiteLLM response caching + per-call model recording: Phase 9.
+- LiteLLM response caching + per-call model recording: Phase 9. dlq-agent records `ChatResponse.ModelId`,
+  which LiteLLM fills with the alias (`vigil-default`); the real provider/model needs LiteLLM's
+  `x-litellm-model-*` response headers or fallbacks off.
+- DLQ and RCA both react to dead letters in production (`ShopflowDeadLetters` → RCA). The Phase 5 demo
+  silences shopflow alerts; deciding how the two skills share such an incident is open.
+- dlq-agent keeps A2A tasks in memory (like rca-agent).
 - DLQ watcher starts at the end of a DLQ it has never seen (`DlqStartFrom=latest`): older dead letters are not triaged.
 - A replayed message that fails again lands back in the DLQ with its `x-vigil-*` headers; the next DLQ incident may replay it once more (new coordinate). Bounded by humans, not by code.
 - ADRs due in Phase 10 (decisions so far are in docs/phases/history.md).
@@ -160,7 +203,7 @@ correctly refused by the dry run because shopflow had no CPU limit; compose now 
 | 2 | mcp-tools (Node) with all 4 tool namespaces | ✅ |
 | 3 | orchestrator ingest + durable workflow + rca-agent over A2A | ✅ |
 | 4 | Policy + executor + console (3 screens, SSE, approvals) | ✅ |
-| 5 | dlq-agent (.NET) + replay ledger | 5a ✅ · 5b ⏳ |
+| 5 | dlq-agent (.NET) + replay ledger | ✅ |
 | 6 | perf-agent (Python) + k6 | ⏳ |
 | 7 | _(merged into Phase 4)_ | — |
 | 8 | Minimal kind profile (one Helm chart, single-broker Kafka, Postgres, kube-state-metrics) | ⏳ |

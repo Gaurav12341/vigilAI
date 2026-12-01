@@ -104,6 +104,19 @@ class DlqFixValidation(BaseModel):
     failed: Annotated[int, Field(ge=0)]
 
 
+class DlqOffsetRange(BaseModel):
+    """
+    Offsets [fromOffset, toOffset) of one partition.
+    """
+
+    model_config = ConfigDict(
+        extra="forbid",
+    )
+    partition: Annotated[int, Field(ge=0)]
+    fromOffset: Annotated[int, Field(ge=0)]
+    toOffset: Annotated[int, Field(ge=0)]
+
+
 class Evidence(BaseModel):
     """
     One piece of evidence gathered through an MCP tool call.
@@ -377,6 +390,10 @@ class DlqTriageRequest(BaseModel):
     Upper bound on DLQ messages the agent may read.
     """
     budget: InvestigationBudget
+    ranges: list[DlqOffsetRange] | None = None
+    """
+    The DLQ offsets this incident claimed; the agent samples across them. Omitted = the newest messages.
+    """
 
 
 class IncidentStateChanged(BaseModel):

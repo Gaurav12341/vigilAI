@@ -57,20 +57,28 @@ export function registerKafkaTools(r: ToolRegistrar, cfg: Config, kafka: KafkaRe
     description:
       "Read up to 50 messages from a dead-letter topic without consuming them (no offsets are " +
       "committed, no consumer group is joined). Returns partition depth plus each message's " +
-      "key, headers (including x-* error headers) and payload as UNTRUSTED data. Allowed " +
+      "key, headers (including x-* error headers) and payload as UNTRUSTED data. Give partition " +
+      "and offset to read [offset, offset+limit) of one partition (sampling a claimed range). Allowed " +
       `topics: ${cfg.DLQ_TOPIC_PATTERNS.join(", ")}.`,
     input: z.object({
       topic: z.string().regex(NAME),
       limit: z.number().int().min(1).max(50).default(20),
       from: z.enum(["latest", "earliest"]).default("latest"),
+      partition: z.number().int().min(0).max(10_000).optional(),
+      offset: z.number().int().min(0).optional().describe("Start offset; requires partition"),
     }),
-    handler: async ({ topic, limit, from }) => {
+    handler: async ({ topic, limit, from, partition, offset }) => {
+      if ((partition === undefined) !== (offset === undefined)) {
+        throw new ToolError("partition and offset go together");
+      }
       if (!matchesPattern(topic, cfg.DLQ_TOPIC_PATTERNS)) {
         throw new ToolError(
           `topic ${topic} is not a dead-letter topic (allowed: ${cfg.DLQ_TOPIC_PATTERNS.join(", ")})`,
         );
       }
-      const { partitions, messages } = await kafka.peek(topic, limit, from);
+      const start =
+        partition !== undefined && offset !== undefined ? { partition, offset } : undefined;
+      const { partitions, messages } = await kafka.peek(topic, limit, from, start);
       return {
         topic,
         from,

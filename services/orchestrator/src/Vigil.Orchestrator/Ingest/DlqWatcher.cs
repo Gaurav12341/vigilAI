@@ -12,9 +12,10 @@ using Vigil.Orchestrator.Telemetry;
 namespace Vigil.Orchestrator.Ingest;
 
 /// <summary>
-/// Ingest for the DLQ skill: polls the end offsets of the allow-listed dead-letter topics. When new
-/// messages have been waiting for <see cref="OrchestratorOptions.DlqSettleSeconds"/> (so a burst
-/// becomes one incident) and no DLQ incident for the topic is open, it claims the new offset
+/// Ingest for the DLQ skill: polls the end offsets of the allow-listed dead-letter topics. When no
+/// new message has arrived for <see cref="OrchestratorOptions.DlqSettleSeconds"/> (a burst ended, so
+/// it becomes one incident), or the batch bound or <see cref="MaxWait"/> is reached, and no DLQ
+/// incident for the topic is open, it claims the new offset
 /// ranges and emits a <c>dlq_watcher</c> Signal, in one transaction. Claimed ranges belong to that
 /// incident; the next incident starts where they end. It never reads payloads or commits offsets.
 /// </summary>
@@ -28,7 +29,10 @@ public sealed partial class DlqWatcher(
 {
     public const string Source = "dlq_watcher";
 
-    private readonly Dictionary<string, DateTimeOffset> _pendingSince = new(StringComparer.Ordinal);
+    /// <summary>A steady trickle still becomes an incident after this long.</summary>
+    public static readonly TimeSpan MaxWait = TimeSpan.FromMinutes(5);
+
+    private readonly Dictionary<string, (DateTimeOffset Since, DateTimeOffset LastGrowth, long Total)> _pending = new(StringComparer.Ordinal);
 
     protected override async Task ExecuteAsync(CancellationToken stoppingToken)
     {
@@ -81,16 +85,24 @@ public sealed partial class DlqWatcher(
 
         if (ranges.Count == 0)
         {
-            _pendingSince.Remove(topic);
+            _pending.Remove(topic);
             return null;
         }
 
         var now = clock.GetUtcNow();
-        var since = _pendingSince.TryGetValue(topic, out var s) ? s : _pendingSince[topic] = now;
         var total = ranges.Sum(r => r.Count);
-        if (now - since < TimeSpan.FromSeconds(options.Value.DlqSettleSeconds) && total < max)
+        var seen = _pending.TryGetValue(topic, out var p) ? p : (Since: now, LastGrowth: now, Total: 0L);
+        if (total != seen.Total)
         {
-            return null; // let the burst settle
+            seen = (seen.Since, now, total);
+        }
+
+        _pending[topic] = seen;
+        var since = seen.Since;
+        var quiet = now - seen.LastGrowth >= TimeSpan.FromSeconds(options.Value.DlqSettleSeconds);
+        if (!quiet && total < max && now - since < MaxWait)
+        {
+            return null; // the burst is still going
         }
 
         var fingerprint = Fingerprint(topic);
@@ -126,7 +138,7 @@ public sealed partial class DlqWatcher(
             return null;
         }
 
-        _pendingSince.Remove(topic);
+        _pending.Remove(topic);
         OrchestratorTelemetry.SignalsAccepted.Add(1);
         LogClaimed(signal.SignalId, topic, rangesText, total);
         return signal.SignalId;

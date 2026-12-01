@@ -58,7 +58,12 @@ export interface PeekResult {
 export interface KafkaReader {
   listTopics(): Promise<TopicInfo[]>;
   consumerLag(groupId?: string, maxGroups?: number): Promise<GroupLag[]>;
-  peek(topic: string, limit: number, from: "earliest" | "latest"): Promise<PeekResult>;
+  peek(
+    topic: string,
+    limit: number,
+    from: "earliest" | "latest",
+    start?: { partition: number; offset: number },
+  ): Promise<PeekResult>;
   close(): Promise<void>;
 }
 
@@ -175,19 +180,32 @@ export class ConfluentKafkaReader implements KafkaReader {
     return result;
   }
 
-  async peek(topic: string, limit: number, from: "earliest" | "latest"): Promise<PeekResult> {
+  async peek(
+    topic: string,
+    limit: number,
+    from: "earliest" | "latest",
+    start?: { partition: number; offset: number },
+  ): Promise<PeekResult> {
     const admin = await this.admin();
     const known = await admin.listTopics({ timeout: this.timeoutMs });
     if (!known.includes(topic)) throw new ToolError(`topic ${topic} does not exist`);
     const ranges = await this.offsets(admin, topic);
     // Per partition, the offsets [start, stop) we want to read.
+    // With `start`: one partition, [offset, offset + limit) clamped to what is retained.
     const plan = ranges
-      .filter((r) => r.high > r.low)
-      .map((r) => ({
-        partition: r.partition,
-        start: from === "earliest" ? r.low : Math.max(r.low, r.high - limit),
-        stop: from === "earliest" ? Math.min(r.high, r.low + limit) : r.high,
-      }));
+      .filter((r) => r.high > r.low && (!start || r.partition === start.partition))
+      .map((r) => {
+        if (start) {
+          const begin = Math.min(Math.max(start.offset, r.low), r.high);
+          return { partition: r.partition, start: begin, stop: Math.min(r.high, begin + limit) };
+        }
+        return {
+          partition: r.partition,
+          start: from === "earliest" ? r.low : Math.max(r.low, r.high - limit),
+          stop: from === "earliest" ? Math.min(r.high, r.low + limit) : r.high,
+        };
+      })
+      .filter((p) => p.stop > p.start);
     if (plan.length === 0) return { partitions: ranges, messages: [] };
 
     const consumer = new KafkaConsumer(
@@ -248,7 +266,7 @@ export class ConfluentKafkaReader implements KafkaReader {
       });
     }
     messages.sort((a, b) =>
-      from === "latest"
+      from === "latest" && !start
         ? (b.timestamp ?? "").localeCompare(a.timestamp ?? "") || b.offset - a.offset
         : (a.timestamp ?? "").localeCompare(b.timestamp ?? "") || a.offset - b.offset,
     );

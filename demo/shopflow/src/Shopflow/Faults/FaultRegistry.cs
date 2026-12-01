@@ -21,8 +21,18 @@ public enum FaultKind
     /// <summary>The database connection pool is capped at <c>size</c> connections → pool contention.</summary>
     BadPoolSize,
 
-    /// <summary>The fulfillment consumer's downstream call takes <c>delayMs</c> per message → consumer lag.</summary>
+    /// <summary>
+    /// The fulfillment consumer's downstream call takes <c>delayMs</c> per message → consumer lag.
+    /// With <c>timeoutMs</c> &gt; 0 the consumer gives up on the call after that long; after
+    /// <c>attempts</c> timeouts the message is dead-lettered as downstream_timeout.
+    /// </summary>
     SlowDownstream,
+
+    /// <summary>
+    /// A bug in fulfillment code: orders of every <c>everyNth</c> customer id hit a null loyalty tier
+    /// and throw; after a few attempts they are dead-lettered as a processing error (code_bug).
+    /// </summary>
+    ConsumerBug,
 }
 
 public sealed record FaultState(bool Enabled, IReadOnlyDictionary<string, string> Params);
@@ -45,7 +55,8 @@ public sealed class FaultRegistry
             [FaultKind.PoisonMessage] = new Dictionary<string, string> { ["variant"] = "schema_drift", ["rate"] = "1.0" },
             [FaultKind.NPlusOne] = NoParams,
             [FaultKind.BadPoolSize] = new Dictionary<string, string> { ["size"] = "1" },
-            [FaultKind.SlowDownstream] = new Dictionary<string, string> { ["delayMs"] = "2000" },
+            [FaultKind.SlowDownstream] = new Dictionary<string, string> { ["delayMs"] = "2000", ["timeoutMs"] = "0", ["attempts"] = "3" },
+            [FaultKind.ConsumerBug] = new Dictionary<string, string> { ["everyNth"] = "1" },
         };
 
     public bool IsEnabled(FaultKind kind) => _faults.TryGetValue(kind, out var s) && s.Enabled;

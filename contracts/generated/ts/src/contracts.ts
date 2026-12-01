@@ -161,6 +161,14 @@ export const DlqFixSchema = z.strictObject({
 });
 export type DlqFix = z.infer<typeof DlqFixSchema>;
 
+/** Offsets [fromOffset, toOffset) of one partition. */
+export const DlqOffsetRangeSchema = z.strictObject({
+  partition: z.int().min(0),
+  fromOffset: z.int().min(0),
+  toOffset: z.int().min(0),
+});
+export type DlqOffsetRange = z.infer<typeof DlqOffsetRangeSchema>;
+
 /** A schema in the registry (Apicurio): the consumer's contract a fixed message must pass. */
 export const SchemaRefSchema = z.strictObject({
   group: z.string().min(1),
@@ -189,6 +197,8 @@ export const DlqTriageRequestSchema = z.strictObject({
   /** Upper bound on DLQ messages the agent may read. */
   sampleSize: z.int().min(1).max(50),
   budget: InvestigationBudgetSchema,
+  /** The DLQ offsets this incident claimed; the agent samples across them. Omitted = the newest messages. */
+  ranges: z.array(DlqOffsetRangeSchema).optional(),
 });
 export type DlqTriageRequest = z.infer<typeof DlqTriageRequestSchema>;
 
@@ -295,6 +305,7 @@ export const contractSchemas = {
   TransformOp: TransformOpSchema,
   DlqFixValidation: DlqFixValidationSchema,
   DlqFix: DlqFixSchema,
+  DlqOffsetRange: DlqOffsetRangeSchema,
   SchemaRef: SchemaRefSchema,
   InvestigationBudget: InvestigationBudgetSchema,
   DlqTriageRequest: DlqTriageRequestSchema,

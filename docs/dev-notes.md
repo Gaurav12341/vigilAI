@@ -92,6 +92,17 @@ Environment quirks, framework gotchas and LLM-provider findings collected while 
   - Prometheus `increase()` misses a counter series' first value, so the replay check uses a per-incident
     label (`replay_incident`) with `max_over_time` instead.
 
+- **Phase 5b gotchas:**
+  - `DownstreamTimeoutException : TimeoutException` made shopflow's consumer treat a timeout as an
+    outage (2 s backoff, retried forever before the change); `IsTransient` excludes it explicitly.
+  - DLQ scenarios contaminate each other through the consumer: messages still queued when a fault is
+    turned off are processed under the next scenario. `demo-phase5.py` waits for consumer lag 0 and
+    clears backlog incidents before each scenario.
+  - The watcher's claim needs a quiet DLQ; a steady trickle is claimed after 5 min (`DlqWatcher.MaxWait`).
+  - The verification query only sees a replay that fails again when shopflow labels the dead letter
+    with `replay_incident`; replays are verified by Kafka header + metric, not by restarts.
+  - The 32 GB Codespace disk: `dotnet clean` (Debug + Release) frees ~1.6 GB of bin/obj before image builds.
+
 ## LLM providers (measured 2026-11-28)
 
 - **LLM free tiers (measured 2026-11-28, see `deploy/litellm/config.yaml`):** Groq 1,000 req/day and

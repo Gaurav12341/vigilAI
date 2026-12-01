@@ -1,0 +1,140 @@
+{
+  "phase": 5,
+  "startedAt": "2026-12-01T15:21:19.458623+00:00",
+  "finishedAt": "2026-12-01T15:28:18.598172+00:00",
+  "commit": "d2cf332",
+  "profile": "lite",
+  "summary": {
+    "scenarios": 2,
+    "passed": 2,
+    "dlqMessages": 250,
+    "replayed": 150,
+    "quarantined": 0,
+    "duplicateReplays": 0,
+    "replaysDeadLetteredAgain": 0,
+    "llmCalls": 2,
+    "llmTokens": 2188,
+    "llmModels": [
+      "vigil-default"
+    ]
+  },
+  "results": [
+    {
+      "scenario": "dlq-downstream-timeout",
+      "incidentId": "inc-01a2323341fe7d7e8b41",
+      "seededOrders": 150,
+      "dlqMessages": 150,
+      "ranges": "0:1137-1287",
+      "outcome": "Resolved",
+      "replayed": 150,
+      "quarantined": 0,
+      "fulfilled_after_replay": 150,
+      "duplicate_replays": 0,
+      "replaysDeadLetteredAgain": 0,
+      "clusters": [
+        {
+          "classification": "downstream_timeout",
+          "fix_type": "retry_with_backoff",
+          "sampled": 51,
+          "validated": "51/51"
+        }
+      ],
+      "ledger": {
+        "produced": 150,
+        "disposition:replay": 150
+      },
+      "proposal": {
+        "action": "replay_dlq",
+        "params": {
+          "namespace": "shopflow",
+          "topic": "shopflow.orders.dlq",
+          "maxMessages": "150",
+          "ranges": "0:1137-1287"
+        },
+        "risk": "medium"
+      },
+      "actionResult": {
+        "proposalId": "inc-01a2323341fe7d7e8b41:p1",
+        "status": "succeeded",
+        "verification": {
+          "passed": true,
+          "observed": 0,
+          "detail": "replayed 150, quarantined 0, left for a human 0, unmatched 0, fix failed 0. no replayed message is dead-lettered again within 2 minutes of the replay: observed 0 over 120s"
+        },
+        "rolledBack": false
+      },
+      "escalationReason": null,
+      "llmTokens": 1097,
+      "llmCalls": 1,
+      "llmModels": [
+        "vigil-default"
+      ],
+      "steps": 15,
+      "secondsSeedingToDecisionPoint": 12.1,
+      "secondsTotal": 275.4,
+      "expected": {
+        "clusters": [
+          {
+            "classification": "downstream_timeout",
+            "fix_type": "retry_with_backoff"
+          }
+        ],
+        "outcome": "Resolved",
+        "replayed": 150,
+        "quarantined": 0,
+        "fulfilled_after_replay": 150,
+        "duplicate_replays": 0
+      },
+      "pass": true,
+      "mismatches": []
+    },
+    {
+      "scenario": "dlq-code-bug",
+      "incidentId": "inc-01a23237507979828920",
+      "seededOrders": 100,
+      "dlqMessages": 100,
+      "ranges": "0:1287-1387",
+      "outcome": "Escalated",
+      "replayed": 0,
+      "quarantined": 0,
+      "fulfilled_after_replay": 0,
+      "duplicate_replays": 0,
+      "replaysDeadLetteredAgain": 0,
+      "clusters": [
+        {
+          "classification": "code_bug",
+          "fix_type": "escalate",
+          "sampled": 51,
+          "validated": "0/51"
+        }
+      ],
+      "ledger": {},
+      "proposal": null,
+      "actionResult": null,
+      "escalationReason": "nothing to replay: every failure cluster needs a human (fix-1: code_bug \u2192 escalate)",
+      "llmTokens": 1091,
+      "llmCalls": 1,
+      "llmModels": [
+        "vigil-default"
+      ],
+      "steps": 14,
+      "secondsSeedingToDecisionPoint": 25.0,
+      "secondsTotal": 143.3,
+      "expected": {
+        "clusters": [
+          {
+            "classification": "code_bug",
+            "fix_type": "escalate"
+          }
+        ],
+        "outcome": "Escalated",
+        "replayed": 0,
+        "quarantined": 0,
+        "fulfilled_after_replay": 0,
+        "duplicate_replays": 0
+      },
+      "pass": true,
+      "mismatches": []
+    }
+  ]
+}

@@ -18,10 +18,11 @@ public sealed class FakeToolbox(IReadOnlyList<DlqMessage> messages, IReadOnlyLis
 
     public Task<IDlqToolbox> ConnectAsync(CancellationToken ct) => Task.FromResult<IDlqToolbox>(this);
 
-    public Task<DlqSample> PeekDlqAsync(string topic, int limit, CancellationToken ct)
+    public Task<DlqSample> PeekDlqAsync(string topic, int limit, int? partition, long? offset, CancellationToken ct)
     {
-        Calls.Add($"peek {topic} {limit}");
-        var sampled = messages.Take(limit)
+        Calls.Add($"peek {topic} {limit} {partition}:{offset}");
+        var window = offset is null ? messages.TakeLast(limit) : messages.Where(m => m.Partition == partition && m.Offset >= offset).Take(limit);
+        var sampled = window
             .Select(m => new SampledMessage(m, injectionFlagged?.Contains(m.Coordinate) == true ? ["possible_prompt_injection"] : []))
             .ToList();
         return Task.FromResult(new DlqSample(topic, messages.Count, sampled, 0, Boundary));

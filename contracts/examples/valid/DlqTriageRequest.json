@@ -3,7 +3,21 @@
   "stepId": "investigate",
   "dlqTopic": "shopflow.orders.dlq",
   "targetTopic": "shopflow.orders.v1",
-  "consumerSchema": { "group": "shopflow", "artifactId": "shopflow.orders.v1" },
+  "consumerSchema": {
+    "group": "shopflow",
+    "artifactId": "shopflow.orders.v1"
+  },
   "sampleSize": 50,
-  "budget": { "maxToolCalls": 6, "maxLlmTokens": 20000, "deadlineSeconds": 300 }
+  "budget": {
+    "maxToolCalls": 6,
+    "maxLlmTokens": 20000,
+    "deadlineSeconds": 300
+  },
+  "ranges": [
+    {
+      "partition": 0,
+      "fromOffset": 120,
+      "toOffset": 340
+    }
+  ]
 }

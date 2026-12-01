@@ -445,6 +445,27 @@ namespace Vigil.Contracts
     }
 
     /// <summary>
+    /// Offsets [fromOffset, toOffset) of one partition.
+    /// </summary>
+    [System.CodeDom.Compiler.GeneratedCode("NJsonSchema", "11.6.2.0 (Newtonsoft.Json v13.0.0.0)")]
+    public partial class DlqOffsetRange
+    {
+
+        [System.Text.Json.Serialization.JsonPropertyName("partition")]
+        [System.ComponentModel.DataAnnotations.Range(0, int.MaxValue)]
+        public int Partition { get; set; } = default!;
+
+        [System.Text.Json.Serialization.JsonPropertyName("fromOffset")]
+        [System.ComponentModel.DataAnnotations.Range(0, int.MaxValue)]
+        public int FromOffset { get; set; } = default!;
+
+        [System.Text.Json.Serialization.JsonPropertyName("toOffset")]
+        [System.ComponentModel.DataAnnotations.Range(0, int.MaxValue)]
+        public int ToOffset { get; set; } = default!;
+
+    }
+
+    /// <summary>
     /// orchestrator -&gt; dlq-agent task input, sent over A2A as a data part (not a Kafka topic). The agent replies with AgentStep artifacts and one DlqFix artifact per failure cluster (artifact ids fix-1, fix-2, ...).
     /// </summary>
     [System.CodeDom.Compiler.GeneratedCode("NJsonSchema", "11.6.2.0 (Newtonsoft.Json v13.0.0.0)")]
@@ -490,6 +511,13 @@ namespace Vigil.Contracts
         [System.Text.Json.Serialization.JsonPropertyName("budget")]
         [System.ComponentModel.DataAnnotations.Required]
         public InvestigationBudget Budget { get; set; } = new InvestigationBudget();
+
+        /// <summary>
+        /// The DLQ offsets this incident claimed; the agent samples across them. Omitted = the newest messages.
+        /// </summary>
+        [System.Text.Json.Serialization.JsonIgnore(Condition = System.Text.Json.Serialization.JsonIgnoreCondition.WhenWritingNull)]
+        [System.Text.Json.Serialization.JsonPropertyName("ranges")]
+        public System.Collections.Generic.List<DlqOffsetRange>? Ranges { get; set; } = default!;
 
     }
 

@@ -3,6 +3,7 @@
 import { ArrowLeft, ExternalLink } from "lucide-react";
 import Link from "next/link";
 import { useCallback, useEffect, useRef, useState } from "react";
+import { DlqCard } from "@/components/dlq-card";
 import { ActionCard, AuditCard, DiagnosisCard } from "@/components/incident-cards";
 import { ProposalCard } from "@/components/proposal-card";
 import { StateBadge } from "@/components/state-badge";
@@ -95,6 +96,7 @@ export function IncidentView({
         <div className="space-y-6">
           {detail.proposal && <ProposalCard detail={detail} onDecided={refresh} />}
           {detail.action && <ActionCard action={detail.action} />}
+          {detail.dlq && <DlqCard dlq={detail.dlq} />}
           {detail.diagnosis && <DiagnosisCard diagnosis={detail.diagnosis} />}
           {detail.audit.length > 0 && <AuditCard audit={detail.audit} />}
         </div>

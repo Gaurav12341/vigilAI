@@ -4,7 +4,7 @@ import path from "node:path";
 import { ApprovalDecisionSchema } from "@vigil/contracts";
 import type pg from "pg";
 import { describe, expect, it } from "vitest";
-import { DecisionRequestSchema, type IncidentDetail } from "../lib/api-types";
+import { DecisionRequestSchema, IncidentDetailSchema, type IncidentDetail } from "../lib/api-types";
 import { readResults } from "../lib/server/benchmarks";
 import { recordDecision } from "../lib/server/decisions";
 import { publishOutboxBatch, toStreamEvent, type OutboxRow } from "../lib/server/kafka";
@@ -226,5 +226,35 @@ describe("helpers", () => {
     expect(results).toHaveLength(1);
     expect(results[0]!.metrics).toEqual({ rcaAccuracy: "8/10", n: 10 });
     expect(await readResults(path.join(dir, "missing"))).toEqual([]);
+  });
+});
+
+describe("incident detail schema", () => {
+  it("accepts a DLQ incident with fixes and ledger counts, and an RCA one without", () => {
+    const dlq: NonNullable<IncidentDetail["dlq"]> = {
+      topic: "shopflow.orders.dlq",
+      ranges: "0:120-420",
+      messages: 300,
+      fixes: [
+        {
+          fixId: "fix-1",
+          topic: "shopflow.orders.dlq",
+          classification: "schema_drift",
+          errorSignature: "deserialization | ... | shape:1a2b3c4d",
+          messageCount: 48,
+          fixType: "json_transform",
+          transform: [{ op: "rename", path: "/customer_id", to: "/customerId" }],
+          validation: { sampleSize: 48, passed: 48, failed: 0 },
+        },
+      ],
+      ledger: [{ disposition: "replay", status: "produced", count: 300 }],
+    };
+    expect(IncidentDetailSchema.parse(detail({ dlq })).dlq?.fixes[0]?.fixType).toBe(
+      "json_transform",
+    );
+    expect(IncidentDetailSchema.parse(detail()).dlq).toBeUndefined();
+    expect(() =>
+      IncidentDetailSchema.parse(detail({ dlq: { ...dlq, fixes: [{ fixId: "x" }] } as never })),
+    ).toThrow();
   });
 });

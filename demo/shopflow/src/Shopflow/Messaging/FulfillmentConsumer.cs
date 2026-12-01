@@ -82,6 +82,9 @@ public sealed partial class FulfillmentConsumer(
         }
     }
 
+    /// <summary>Attempts before a message whose processing keeps failing (not a transient fault) is dead-lettered.</summary>
+    internal const int ProcessingAttempts = 3;
+
     private async Task HandleWithRetryAsync(ConsumeResult<string, byte[]> result, CancellationToken ct)
     {
         using var activity = KafkaTracing.StartProcess(result, GroupId);
@@ -94,19 +97,47 @@ public sealed partial class FulfillmentConsumer(
             }
             catch (InvalidMessageException e)
             {
-                activity?.SetStatus(System.Diagnostics.ActivityStatusCode.Error, e.Message);
+                activity?.SetStatus(ActivityStatusCode.Error, e.Message);
                 activity?.SetTag("error.type", e.ErrorType);
                 await DeadLetterAsync(result, e, ct).ConfigureAwait(false);
+                return;
+            }
+            catch (DownstreamTimeoutException e) when (attempt >= faults.GetInt(FaultKind.SlowDownstream, "attempts"))
+            {
+                activity?.SetStatus(ActivityStatusCode.Error, e.Message);
+                activity?.SetTag("error.type", "downstream_timeout");
+                await DeadLetterAsync(result, new InvalidMessageException("downstream_timeout",
+                    string.Create(CultureInfo.InvariantCulture, $"{e.Message} ({attempt} attempts)"), e), ct).ConfigureAwait(false);
+                return;
+            }
+            catch (Exception e) when (!IsTransient(e) && e is not (OperationCanceledException or DownstreamTimeoutException) && attempt >= ProcessingAttempts)
+            {
+                // A bug, not an outage: retrying forever would block the partition.
+                activity?.SetStatus(ActivityStatusCode.Error, e.Message);
+                activity?.SetTag("error.type", "processing");
+                await DeadLetterAsync(result, new InvalidMessageException("processing", $"{e.GetType().Name}: {e.Message} at {TopFrame(e)}", e), ct).ConfigureAwait(false);
                 return;
             }
             catch (Exception e) when (e is not OperationCanceledException)
             {
                 // Transient failure (DB, network): retry the same message; never skip it.
+                // Timeouts and processing errors are retried a few times (above) with a short pause.
                 LogProcessingRetry(logger, result.Message.Key, attempt, e.Message);
-                await Task.Delay(TimeSpan.FromSeconds(Math.Min(30, attempt * 2)), ct).ConfigureAwait(false);
+                var pause = IsTransient(e) ? TimeSpan.FromSeconds(Math.Min(30, attempt * 2)) : TimeSpan.FromMilliseconds(100 * attempt);
+                await Task.Delay(pause, ct).ConfigureAwait(false);
             }
         }
     }
+
+    /// <summary>An outage (retried forever, long backoff). A downstream call timeout is retried briefly instead.</summary>
+    internal static bool IsTransient(Exception e) =>
+        e is not DownstreamTimeoutException
+        && e is System.Data.Common.DbException or IOException or TimeoutException or System.Net.Sockets.SocketException or HttpRequestException;
+
+    private static string TopFrame(Exception e) =>
+        new StackTrace(e, fNeedFileInfo: false).GetFrames().Select(f => f.GetMethod()).FirstOrDefault(m => m?.DeclaringType?.Namespace?.StartsWith("Shopflow", StringComparison.Ordinal) == true) is { } m
+            ? $"{m.DeclaringType!.Name}.{m.Name}"
+            : "unknown";
 
     private async Task HandleAsync(ConsumeResult<string, byte[]> result, CancellationToken ct)
     {
@@ -114,8 +145,21 @@ public sealed partial class FulfillmentConsumer(
 
         if (faults.IsEnabled(FaultKind.SlowDownstream))
         {
-            // Simulated call to a slow warehouse service.
-            await Task.Delay(faults.GetInt(FaultKind.SlowDownstream, "delayMs"), ct).ConfigureAwait(false);
+            // Simulated call to a slow warehouse service, optionally with a client timeout.
+            var delay = faults.GetInt(FaultKind.SlowDownstream, "delayMs");
+            var timeout = faults.GetInt(FaultKind.SlowDownstream, "timeoutMs");
+            if (timeout > 0 && delay > timeout)
+            {
+                await Task.Delay(timeout, ct).ConfigureAwait(false);
+                throw new DownstreamTimeoutException(string.Create(CultureInfo.InvariantCulture, $"warehouse reservation call timed out after {timeout} ms"));
+            }
+
+            await Task.Delay(delay, ct).ConfigureAwait(false);
+        }
+
+        if (faults.IsEnabled(FaultKind.ConsumerBug))
+        {
+            LoyaltyPoints.For(evt, faults.GetInt(FaultKind.ConsumerBug, "everyNth"));
         }
 
         await using var scope = scopes.CreateAsyncScope();
@@ -193,4 +237,39 @@ public sealed partial class FulfillmentConsumer(
 
     [LoggerMessage(Level = LogLevel.Error, Message = "Dead-lettered message {OrderKey}: {ErrorType}: {Error}")]
     private static partial void LogDeadLettered(ILogger logger, string orderKey, string errorType, string error);
+}
+
+/// <summary>The warehouse call did not answer within the consumer's timeout.</summary>
+public sealed class DownstreamTimeoutException : TimeoutException
+{
+    public DownstreamTimeoutException()
+    {
+    }
+
+    public DownstreamTimeoutException(string message)
+        : base(message)
+    {
+    }
+
+    public DownstreamTimeoutException(string message, Exception innerException)
+        : base(message, innerException)
+    {
+    }
+}
+
+/// <summary>
+/// The consumer_bug fault: loyalty points look up the customer's tier, and customers whose id is a
+/// multiple of <c>everyNth</c> have none, which this code forgot about (a genuine NullReferenceException).
+/// </summary>
+internal static class LoyaltyPoints
+{
+    private sealed record Tier(string Name, decimal Multiplier);
+
+    private static readonly Tier Standard = new("standard", 1m);
+
+    public static decimal For(OrderPlaced order, int everyNth)
+    {
+        var tier = everyNth > 0 && order.CustomerId % everyNth == 0 ? null : Standard;
+        return order.Total * tier!.Multiplier;
+    }
 }

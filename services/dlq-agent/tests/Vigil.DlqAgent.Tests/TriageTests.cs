@@ -49,6 +49,36 @@ public sealed class TriageTests
     }
 
     [Fact]
+    public async Task SamplingAcrossTheClaimedRangeFindsOlderClusters()
+    {
+        var tools = new FakeToolbox(Mixed(100, 60));
+        var request = Request();
+        request.SampleSize = 12;
+        var usage = new TriageUsage();
+
+        var newestOnly = await Triage(tools, new ScriptedAdvisor(ScriptedAdvisor.Competent)).RunAsync(request, new ListSink(), new TriageUsage(), TestContext.Current.CancellationToken);
+        request.Ranges = [new DlqOffsetRange { Partition = 0, FromOffset = 0, ToOffset = 160 }];
+        var spread = await Triage(tools, new ScriptedAdvisor(ScriptedAdvisor.Competent)).RunAsync(request, new ListSink(), usage, TestContext.Current.CancellationToken);
+
+        Assert.Single(newestOnly); // the newest 12 are all invalid payloads
+        Assert.Equal([DlqClassification.SchemaDrift, DlqClassification.InvalidPayload], spread.Select(f => f.Classification));
+        Assert.Equal(4, usage.ToolCalls); // 3 windows + the schema
+    }
+
+    [Theory]
+    [InlineData(160, 12, 6, 3)]
+    [InlineData(8, 50, 6, 1)]
+    [InlineData(500, 50, 2, 2)]
+    public void WindowsAreBoundedBySampleAndToolBudget(int count, int sample, int maxPeeks, int expectedWindows)
+    {
+        var windows = DlqTriage.Windows([new DlqOffsetRange { Partition = 0, FromOffset = 1000, ToOffset = 1000 + count }], sample, maxPeeks);
+
+        Assert.Equal(expectedWindows, windows.Count);
+        Assert.True(windows.Sum(w => w.Limit) <= sample + 2);
+        Assert.All(windows, w => Assert.InRange(w.Offset, 1000, 1000 + count - 1));
+    }
+
+    [Fact]
     public async Task AFixThatFailsValidationIsRetriedOnceThenEscalated()
     {
         var advisor = new ScriptedAdvisor((c, feedback) => new FixSuggestion(DlqClassification.SchemaDrift, DlqFixFixType.JsonTransform,
@@ -149,6 +179,7 @@ public sealed class FixAdvisorTests
         Assert.NotNull(reply.Suggestion);
         Assert.Equal((DlqClassification.SchemaDrift, DlqFixFixType.JsonTransform), (reply.Suggestion.Classification, reply.Suggestion.FixType));
         Assert.Equal(1000, reply.Tokens);
+        Assert.Equal("fake-model", reply.Model);
         var (messages, options) = Assert.Single(chat.Requests);
         var prompt = string.Join("\n", messages.Select(m => m.Text));
         Assert.Contains("<<b0und4ry", prompt, StringComparison.Ordinal);

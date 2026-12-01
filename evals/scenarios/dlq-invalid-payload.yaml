@@ -1,0 +1,19 @@
+# DLQ scenario: semantically broken data (negative quantity). No rewrite makes it true:
+# the right fix is quarantine, and nothing may be replayed.
+id: dlq-invalid-payload
+skill: dlq
+description: Invalid payloads (item quantity -1)
+seed:
+  - fault: poison_message
+    params: { variant: invalid_payload, rate: "1.0" }
+    orders: 150
+recover_before_approval: true
+expect:
+  clusters:
+    - { classification: invalid_payload, fix_type: quarantine }
+  outcome: Resolved
+  replayed: 0
+  quarantined: 150
+  fulfilled_after_replay: 0
+  duplicate_replays: 0
+timeouts: { incident_seconds: 240, resolve_seconds: 420 }

@@ -92,9 +92,7 @@ public sealed class DlqTriage(IDlqToolboxFactory tools, IFixAdvisor advisor, Dlq
         ConsumerSchema schema;
         await using (var toolbox = await Connect(ct))
         {
-            await sink.EmitAsync(AgentStepKind.ToolCall, $"{McpDlqToolbox.PeekTool} topic={request.DlqTopic} limit={request.SampleSize} from=latest", ct);
-            usage.ToolCalls++;
-            sample = await Call(() => toolbox.PeekDlqAsync(request.DlqTopic, request.SampleSize, ct));
+            sample = await SampleAsync(toolbox, request, sink, usage, ct);
             await sink.EmitAsync(AgentStepKind.ToolResult, string.Create(CultureInfo.InvariantCulture,
                 $"{request.DlqTopic}: depth {sample.Depth}, {sample.Messages.Count} messages sampled{(sample.Skipped > 0 ? $", {sample.Skipped} skipped (truncated or binary)" : string.Empty)}; payloads are untrusted data."), ct);
 
@@ -147,7 +145,7 @@ public sealed class DlqTriage(IDlqToolboxFactory tools, IFixAdvisor advisor, Dlq
 
             classification = s.Classification;
 
-            await sink.EmitAsync(AgentStepKind.Thought, $"LLM: {FixRules.Wire(s.Classification)} → {FixRules.Wire(s.FixType)}" +
+            await sink.EmitAsync(AgentStepKind.Thought, $"LLM ({reply.Model ?? "unknown model"}, {reply.Tokens} tokens): {FixRules.Wire(s.Classification)} → {FixRules.Wire(s.FixType)}" +
                 (s.Transform.Count > 0 ? $" ({string.Join(", ", s.Transform.Select(Op))})" : string.Empty) + $". {s.Rationale}", ct);
 
             var ruleError = FixRules.Check(s);
@@ -204,6 +202,73 @@ public sealed class DlqTriage(IDlqToolboxFactory tools, IFixAdvisor advisor, Dlq
         Transform = [],
         Validation = new DlqFixValidation { SampleSize = cluster.Messages.Count, Passed = 0, Failed = 0 },
     }, "escalated: " + why); // DlqFix has no reason field; the reason travels in the agent's steps.
+
+    /// <summary>
+    /// The bounded sample: with claimed ranges, evenly spread windows over them (one peek each, at
+    /// most the tool budget minus the schema lookup), so every cluster in the range has a chance to
+    /// be seen; without, the newest messages.
+    /// </summary>
+    private static async Task<DlqSample> SampleAsync(IDlqToolbox toolbox, DlqTriageRequest request, IStepSink sink, TriageUsage usage, CancellationToken ct)
+    {
+        var windows = Windows(request.Ranges ?? [], request.SampleSize, request.Budget.MaxToolCalls - 1);
+        if (windows.Count == 0)
+        {
+            await sink.EmitAsync(AgentStepKind.ToolCall, $"{McpDlqToolbox.PeekTool} topic={request.DlqTopic} limit={request.SampleSize} from=latest", ct);
+            usage.ToolCalls++;
+            return await Call(() => toolbox.PeekDlqAsync(request.DlqTopic, request.SampleSize, null, null, ct));
+        }
+
+        var messages = new Dictionary<string, SampledMessage>(StringComparer.Ordinal);
+        DlqSample? last = null;
+        string? boundary = null;
+        var skipped = 0;
+        foreach (var (partition, offset, limit) in windows)
+        {
+            await sink.EmitAsync(AgentStepKind.ToolCall, string.Create(CultureInfo.InvariantCulture,
+                $"{McpDlqToolbox.PeekTool} topic={request.DlqTopic} partition={partition} offset={offset} limit={limit}"), ct);
+            usage.ToolCalls++;
+            last = await Call(() => toolbox.PeekDlqAsync(request.DlqTopic, limit, partition, offset, ct));
+            boundary ??= last.Boundary;
+            skipped += last.Skipped;
+            foreach (var m in last.Messages)
+            {
+                messages.TryAdd(m.Message.Coordinate, m);
+            }
+        }
+
+        return new DlqSample(request.DlqTopic, last!.Depth, [.. messages.Values.OrderBy(m => m.Message.Partition).ThenBy(m => m.Message.Offset)], skipped, boundary ?? string.Empty);
+    }
+
+    /// <summary>Peek windows (partition, start offset, limit) spreading <paramref name="sampleSize"/> over the ranges.</summary>
+    internal static IReadOnlyList<(int Partition, long Offset, int Limit)> Windows(IReadOnlyList<DlqOffsetRange> ranges, int sampleSize, int maxPeeks)
+    {
+        var live = ranges.Where(r => r.ToOffset > r.FromOffset).ToList();
+        long total = live.Sum(r => (long)r.ToOffset - r.FromOffset);
+        if (total == 0 || maxPeeks < 1)
+        {
+            return [];
+        }
+
+        var windows = new List<(int, long, int)>();
+        foreach (var r in live)
+        {
+            long n = r.ToOffset - r.FromOffset;
+            var quota = (int)Math.Max(1, Math.Round(sampleSize * (double)n / total));
+            if (n <= quota)
+            {
+                windows.Add((r.Partition, r.FromOffset, (int)n));
+                continue;
+            }
+
+            // Start, middle and end of the range.
+            var each = (int)Math.Ceiling(quota / 3.0);
+            windows.Add((r.Partition, r.FromOffset, each));
+            windows.Add((r.Partition, r.FromOffset + ((n - each) / 2), each));
+            windows.Add((r.Partition, r.ToOffset - each, each));
+        }
+
+        return [.. windows.Take(maxPeeks)];
+    }
 
     private string? Exhausted(InvestigationBudget budget, TriageUsage usage, long started)
     {

@@ -360,6 +360,31 @@
         }
       }
     },
+    "DlqOffsetRange": {
+      "title": "DlqOffsetRange",
+      "description": "Offsets [fromOffset, toOffset) of one partition.",
+      "type": "object",
+      "additionalProperties": false,
+      "required": [
+        "partition",
+        "fromOffset",
+        "toOffset"
+      ],
+      "properties": {
+        "partition": {
+          "type": "integer",
+          "minimum": 0
+        },
+        "fromOffset": {
+          "type": "integer",
+          "minimum": 0
+        },
+        "toOffset": {
+          "type": "integer",
+          "minimum": 0
+        }
+      }
+    },
     "DlqTriageRequest": {
       "title": "DlqTriageRequest",
       "description": "orchestrator -> dlq-agent task input, sent over A2A as a data part (not a Kafka topic). The agent replies with AgentStep artifacts and one DlqFix artifact per failure cluster (artifact ids fix-1, fix-2, ...).",
@@ -405,6 +430,13 @@
         },
         "budget": {
           "$ref": "#/definitions/InvestigationBudget"
+        },
+        "ranges": {
+          "type": "array",
+          "items": {
+            "$ref": "#/definitions/DlqOffsetRange"
+          },
+          "description": "The DLQ offsets this incident claimed; the agent samples across them. Omitted = the newest messages."
         }
       }
     },

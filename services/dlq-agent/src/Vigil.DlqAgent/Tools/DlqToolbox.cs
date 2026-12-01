@@ -20,7 +20,8 @@ public sealed class ToolCallException(string tool, string message) : Exception($
 /// <summary>The two read-only mcp-tools calls the DLQ skill needs. Tests substitute a fake.</summary>
 public interface IDlqToolbox : IAsyncDisposable
 {
-    Task<DlqSample> PeekDlqAsync(string topic, int limit, CancellationToken ct);
+    /// <summary>The newest <paramref name="limit"/> messages, or [offset, offset+limit) of one partition.</summary>
+    Task<DlqSample> PeekDlqAsync(string topic, int limit, int? partition, long? offset, CancellationToken ct);
 
     /// <summary>The consumer's JSON Schema text from the registry.</summary>
     Task<string> GetSchemaAsync(string group, string artifactId, CancellationToken ct);
@@ -56,9 +57,16 @@ public sealed class McpDlqToolbox(McpClient client) : IDlqToolbox
 
     public ValueTask DisposeAsync() => client.DisposeAsync();
 
-    public async Task<DlqSample> PeekDlqAsync(string topic, int limit, CancellationToken ct)
+    public async Task<DlqSample> PeekDlqAsync(string topic, int limit, int? partition, long? offset, CancellationToken ct)
     {
-        var result = await CallAsync(PeekTool, new Dictionary<string, object?> { ["topic"] = topic, ["limit"] = limit, ["from"] = "latest" }, ct);
+        var args = new Dictionary<string, object?> { ["topic"] = topic, ["limit"] = limit, ["from"] = "latest" };
+        if (partition is not null && offset is not null)
+        {
+            args["partition"] = partition;
+            args["offset"] = offset;
+        }
+
+        var result = await CallAsync(PeekTool, args, ct);
         return ParsePeek(topic, result);
     }
 

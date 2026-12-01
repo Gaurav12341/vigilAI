@@ -3,6 +3,7 @@ import {
   AgentStepAgentSchema,
   AgentStepKindSchema,
   DiagnosisSchema,
+  DlqFixSchema,
   IncidentStateSchema,
   RemediationProposalSchema,
   SkillSchema,
@@ -57,6 +58,18 @@ export const AuditEntrySchema = z.object({
 });
 export type AuditEntry = z.infer<typeof AuditEntrySchema>;
 
+/** DLQ incidents: the claimed offsets, dlq-agent's fixes and the replay ledger counts. */
+export const DlqDetailSchema = z.object({
+  topic: z.string(),
+  ranges: z.string(),
+  messages: z.number(),
+  fixes: z.array(DlqFixSchema),
+  ledger: z
+    .array(z.object({ disposition: z.string(), status: z.string(), count: z.number() }))
+    .nullable(),
+});
+export type DlqDetail = z.infer<typeof DlqDetailSchema>;
+
 export const IncidentDetailSchema = z.object({
   incident: IncidentSummarySchema,
   alert: z.object({
@@ -69,6 +82,7 @@ export const IncidentDetailSchema = z.object({
   diagnosis: DiagnosisSchema.nullable(),
   escalationReason: z.string().nullable(),
   proposal: RemediationProposalSchema.nullable(),
+  dlq: DlqDetailSchema.nullable().optional(),
   decision: z
     .object({
       decision: z.enum(["approved", "rejected"]),
