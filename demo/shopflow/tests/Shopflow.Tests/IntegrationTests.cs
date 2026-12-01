@@ -150,13 +150,34 @@ public sealed class IntegrationTests(ShopflowFixture fixture) : IAsyncLifetime
     }
 
     [Fact]
-    public async Task BadPoolSizeCapsThePool()
+    public async Task BadPoolSizeDeploysABadValueThatApplyConfigFixes()
     {
         var db = fixture.Factory.Services.GetRequiredService<DataSourceProvider>();
         Assert.Equal(db.ConfiguredPoolSize, db.CurrentPoolSize);
 
-        await SetFaultAsync("bad_pool_size", new() { ["size"] = "1" });
-        Assert.Equal(1, db.CurrentPoolSize);
+        await SetFaultAsync("bad_pool_size", new() { ["size"] = "2" });
+        Assert.Equal(2, db.CurrentPoolSize);
+        Assert.Equal(2, (await _client.GetFromJsonAsync<Dictionary<string, int>>("/admin/config", Ct))!["DB_POOL_SIZE"]);
+
+        // What the executor's apply_config does in the lite profile: the fault stays "on", the pool is fixed.
+        using var put = await _client.PutAsJsonAsync("/admin/config/DB_POOL_SIZE", new { value = "24" }, Ct);
+        put.EnsureSuccessStatusCode();
+        Assert.Equal(24, db.CurrentPoolSize);
+
+        // Requests still work on the resized pool.
+        using var listed = await _client.GetAsync(new Uri($"/customers/{ReadOnlyCustomerId}/orders", UriKind.Relative), Ct);
+        listed.EnsureSuccessStatusCode();
+    }
+
+    [Fact]
+    public async Task ConfigApiRejectsUnknownKeysAndOutOfBoundValues()
+    {
+        using var unknown = await _client.PutAsJsonAsync("/admin/config/MAX_THREADS", new { value = "4" }, Ct);
+        Assert.Equal(HttpStatusCode.BadRequest, unknown.StatusCode);
+        using var tooBig = await _client.PutAsJsonAsync("/admin/config/DB_POOL_SIZE", new { value = "5000" }, Ct);
+        Assert.Equal(HttpStatusCode.BadRequest, tooBig.StatusCode);
+        using var notNumber = await _client.PutAsJsonAsync("/admin/config/DB_POOL_SIZE", new { value = "-3" }, Ct);
+        Assert.Equal(HttpStatusCode.BadRequest, notNumber.StatusCode);
     }
 
     [Fact]

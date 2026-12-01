@@ -1,3 +1,5 @@
+using Microsoft.Extensions.Configuration;
+using Shopflow.Config;
 using Shopflow.Data;
 using Shopflow.Faults;
 using Shopflow.Messaging;
@@ -76,5 +78,62 @@ public sealed class OrderPlacedTests
               "0":{"consumer_lag":5},"1":{"consumer_lag":-1},"2":{"consumer_lag":7},"-1":{"consumer_lag":100}}}}}
             """;
         Assert.Equal(12, FulfillmentConsumer.SumLag(stats));
+    }
+}
+
+public sealed class RuntimeConfigTests
+{
+    private static (RuntimeConfig Config, FaultRegistry Faults) Create(int poolSize = 20)
+    {
+        var env = new ConfigurationBuilder().AddInMemoryCollection(new Dictionary<string, string?> { ["DB_POOL_SIZE"] = poolSize.ToString(System.Globalization.CultureInfo.InvariantCulture) }).Build();
+        var faults = new FaultRegistry();
+        return (new RuntimeConfig(env, faults), faults);
+    }
+
+    [Fact]
+    public void StartsFromTheEnvironment()
+    {
+        var (config, _) = Create(12);
+        Assert.Equal(12, config.Get(RuntimeConfig.DbPoolSize));
+        Assert.Equal(12, config.Default(RuntimeConfig.DbPoolSize));
+    }
+
+    [Fact]
+    public void BadPoolSizeFaultDeploysABadValueAndResetRestoresTheEnvironment()
+    {
+        var (config, faults) = Create();
+        faults.Set(FaultKind.BadPoolSize, true, new Dictionary<string, string> { ["size"] = "2" });
+        Assert.Equal(2, config.Get(RuntimeConfig.DbPoolSize));
+
+        Assert.Null(config.TrySet(RuntimeConfig.DbPoolSize, "30"));
+        Assert.Equal(30, config.Get(RuntimeConfig.DbPoolSize));
+
+        faults.Set(FaultKind.BadPoolSize, false);
+        Assert.Equal(20, config.Get(RuntimeConfig.DbPoolSize));
+
+        faults.Set(FaultKind.BadPoolSize, true);
+        faults.ResetAll();
+        Assert.Equal(20, config.Get(RuntimeConfig.DbPoolSize));
+    }
+
+    [Theory]
+    [InlineData("UNKNOWN", "5")]
+    [InlineData("DB_POOL_SIZE", "0")]
+    [InlineData("DB_POOL_SIZE", "201")]
+    [InlineData("DB_POOL_SIZE", "ten")]
+    [InlineData("DB_POOL_SIZE", "+5")]
+    public void RejectsUnknownKeysAndOutOfBoundValues(string key, string value)
+    {
+        var (config, _) = Create();
+        Assert.NotNull(config.TrySet(key, value));
+        Assert.Equal(20, config.Get(RuntimeConfig.DbPoolSize));
+    }
+
+    [Fact]
+    public void OtherFaultsDoNotTouchTheConfig()
+    {
+        var (config, faults) = Create();
+        faults.Set(FaultKind.SlowQuery, true);
+        Assert.Equal(20, config.Get(RuntimeConfig.DbPoolSize));
     }
 }

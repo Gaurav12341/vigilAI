@@ -18,7 +18,10 @@ public enum FaultKind
     /// <summary>Customer order listing issues one query per order → latency.</summary>
     NPlusOne,
 
-    /// <summary>The database connection pool is capped at <c>size</c> connections → pool contention.</summary>
+    /// <summary>
+    /// A bad DB_POOL_SIZE (<c>size</c>) is deployed → pool contention. Modelled as a config value
+    /// (see <c>RuntimeConfig</c>), so tuning DB_POOL_SIZE through apply_config fixes it.
+    /// </summary>
     BadPoolSize,
 
     /// <summary>
@@ -59,6 +62,9 @@ public sealed class FaultRegistry
             [FaultKind.ConsumerBug] = new Dictionary<string, string> { ["everyNth"] = "1" },
         };
 
+    /// <summary>Raised after a fault is set (state) or reset (null). Used by <c>RuntimeConfig</c>.</summary>
+    public event Action<FaultKind, FaultState?>? Changed;
+
     public bool IsEnabled(FaultKind kind) => _faults.TryGetValue(kind, out var s) && s.Enabled;
 
     public void Set(FaultKind kind, bool enabled, IReadOnlyDictionary<string, string>? parameters = null)
@@ -74,10 +80,19 @@ public sealed class FaultRegistry
             merged[k] = v;
         }
 
-        _faults[kind] = new FaultState(enabled, merged);
+        var state = new FaultState(enabled, merged);
+        _faults[kind] = state;
+        Changed?.Invoke(kind, state);
     }
 
-    public void ResetAll() => _faults.Clear();
+    public void ResetAll()
+    {
+        _faults.Clear();
+        foreach (var kind in Enum.GetValues<FaultKind>())
+        {
+            Changed?.Invoke(kind, null);
+        }
+    }
 
     public FaultState Get(FaultKind kind) =>
         _faults.TryGetValue(kind, out var s) ? s : new FaultState(false, Defaults[kind]);

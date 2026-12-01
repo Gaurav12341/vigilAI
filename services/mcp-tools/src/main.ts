@@ -19,6 +19,7 @@ const load = new LoadRunner({
   targetUrl: cfg.LOAD_TARGET_URL,
   maxVus: cfg.LOAD_MAX_VUS,
   maxDurationSeconds: cfg.LOAD_MAX_DURATION_SECONDS,
+  maxSamples: cfg.LOAD_MAX_SAMPLES,
 });
 const deps = { cfg, kafka, kube, load };
 const mcp = createVigilMcpHandler(deps);

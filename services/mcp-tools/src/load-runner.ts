@@ -8,10 +8,11 @@
  */
 import { spawn } from "node:child_process";
 import { randomUUID } from "node:crypto";
-import { existsSync } from "node:fs";
+import { createReadStream, existsSync } from "node:fs";
 import { mkdtemp, readFile, rm } from "node:fs/promises";
 import { tmpdir } from "node:os";
 import { join, resolve } from "node:path";
+import { createInterface } from "node:readline";
 import { ToolError, truncateUtf8 } from "./guards.js";
 import { log } from "./log.js";
 
@@ -32,6 +33,15 @@ export const SCENARIOS: readonly Scenario[] = [
       "Mixed shopflow traffic: 30% POST /orders, 45% GET /orders/{id}, 25% GET /customers/{id}/orders.",
     defaultVus: 10,
     defaultDurationSeconds: 60,
+  },
+  {
+    id: "shopflow-perf",
+    script: "shopflow-perf.js",
+    description:
+      "Closed-loop read-heavy shopflow load for perf tuning (no think time): 55% GET /customers/{id}/orders, " +
+      "35% GET /orders/{id}, 10% POST /orders.",
+    defaultVus: 20,
+    defaultDurationSeconds: 30,
   },
 ];
 
@@ -58,6 +68,8 @@ export interface LoadRun {
   finishedAt: string | null;
   exitCode: number | null;
   summary: RunSummary | null;
+  /** Requests whose duration was recorded; samplesMs (on request) is an even subsample of them. */
+  sampleCount: number | null;
   error: string | null;
 }
 
@@ -67,10 +79,50 @@ export interface RunnerOptions {
   targetUrl: string;
   maxVus: number;
   maxDurationSeconds: number;
+  /** Cap on per-request durations kept per run (an even subsample in time order). */
+  maxSamples?: number;
 }
 
 const TREND_STATS = "avg,min,med,max,p(90),p(95),p(99)";
 const KEEP_RUNS = 20;
+const DEFAULT_MAX_SAMPLES = 2_500;
+
+/**
+ * Reads http_req_duration values (ms) from k6's CSV output in time order and keeps an even
+ * subsample of at most maxSamples, rounded to 0.1 ms. Raw latencies are what perf-agent's
+ * statistics need (Mann-Whitney U, bootstrap CI of p99); the summary alone has no spread.
+ */
+export async function readDurationSamples(
+  csvFile: string,
+  maxSamples: number,
+): Promise<{ count: number; samples: number[] }> {
+  const all: number[] = [];
+  const lines = createInterface({ input: createReadStream(csvFile, "utf8"), crlfDelay: Infinity });
+  let nameIdx = -1;
+  let valueIdx = -1;
+  for await (const line of lines) {
+    if (nameIdx < 0) {
+      const header = line.split(",");
+      nameIdx = header.indexOf("metric_name");
+      valueIdx = header.indexOf("metric_value");
+      if (nameIdx < 0 || valueIdx < 0) return { count: 0, samples: [] };
+      continue;
+    }
+    // Only the first columns matter, and they never contain commas.
+    if (!line.startsWith("http_req_duration,")) continue;
+    const cols = line.split(",", Math.max(nameIdx, valueIdx) + 1);
+    const v = Number(cols[valueIdx]);
+    if (cols[nameIdx] === "http_req_duration" && Number.isFinite(v) && v >= 0) all.push(v);
+  }
+  const n = all.length;
+  const keep = Math.min(n, Math.max(1, maxSamples));
+  const samples: number[] = [];
+  for (let i = 0; i < keep; i++) {
+    const v = all[Math.floor((i * n) / keep)] ?? 0;
+    samples.push(Math.round(v * 10) / 10);
+  }
+  return { count: n, samples };
+}
 
 /** Extracts the numbers the agents need from a `--summary-export` document. */
 export function parseSummary(doc: unknown): RunSummary {
@@ -96,6 +148,7 @@ export function parseSummary(doc: unknown): RunSummary {
 
 export class LoadRunner {
   private readonly runs = new Map<string, LoadRun>();
+  private readonly samples = new Map<string, number[]>();
   private readonly byKey = new Map<string, string>();
   private readonly children = new Set<ReturnType<typeof spawn>>();
 
@@ -107,6 +160,11 @@ export class LoadRunner {
 
   get(runId: string): LoadRun | undefined {
     return this.runs.get(runId);
+  }
+
+  /** Per-request durations (ms) of a finished run, an even subsample in time order. */
+  samplesOf(runId: string): number[] | undefined {
+    return this.samples.get(runId);
   }
 
   list(): LoadRun[] {
@@ -160,6 +218,7 @@ export class LoadRunner {
       finishedAt: null,
       exitCode: null,
       summary: null,
+      sampleCount: null,
       error: null,
     };
     this.runs.set(run.runId, run);
@@ -174,6 +233,7 @@ export class LoadRunner {
       const oldest = [...this.runs.values()].find((r) => r.status !== "running");
       if (!oldest) break;
       this.runs.delete(oldest.runId);
+      this.samples.delete(oldest.runId);
       if (oldest.idempotencyKey) this.byKey.delete(oldest.idempotencyKey);
     }
   }
@@ -181,6 +241,7 @@ export class LoadRunner {
   private async execute(run: LoadRun, script: string): Promise<void> {
     const dir = await mkdtemp(join(tmpdir(), "vigil-k6-"));
     const summaryFile = join(dir, "summary.json");
+    const samplesFile = join(dir, "samples.csv");
     const args = [
       "run",
       "--quiet",
@@ -193,6 +254,11 @@ export class LoadRunner {
       TREND_STATS,
       "--summary-export",
       summaryFile,
+      // Per-request samples for the statistics; few system tags keep the file small.
+      "--out",
+      `csv=${samplesFile}`,
+      "--system-tags",
+      "status,name,expected_response",
       "-e",
       `BASE_URL=${this.opts.targetUrl}`,
       "-e",
@@ -230,6 +296,14 @@ export class LoadRunner {
       run.exitCode = exitCode;
       if (existsSync(summaryFile)) {
         run.summary = parseSummary(JSON.parse(await readFile(summaryFile, "utf8")) as unknown);
+      }
+      if (existsSync(samplesFile)) {
+        const { count, samples } = await readDurationSamples(
+          samplesFile,
+          this.opts.maxSamples ?? DEFAULT_MAX_SAMPLES,
+        );
+        run.sampleCount = count;
+        this.samples.set(run.runId, samples);
       }
       // k6 exits 99 when thresholds fail; the run still produced valid measurements.
       run.status = run.summary && (exitCode === 0 || exitCode === 99) ? "succeeded" : "failed";

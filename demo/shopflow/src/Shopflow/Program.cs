@@ -1,6 +1,7 @@
 using Confluent.Kafka;
 using Npgsql;
 using Shopflow.Api;
+using Shopflow.Config;
 using Shopflow.Data;
 using Shopflow.Faults;
 using Shopflow.Messaging;
@@ -19,6 +20,7 @@ builder.AddVigilServiceDefaults("shopflow", new VigilServiceOptions
 });
 
 builder.Services.AddSingleton<FaultRegistry>();
+builder.Services.AddSingleton<RuntimeConfig>();
 builder.Services.AddSingleton<ShopflowMetrics>();
 builder.Services.AddSingleton<DataSourceProvider>();
 builder.Services.AddScoped<OrderRepository>();
@@ -37,6 +39,7 @@ var app = builder.Build();
 
 // Faults can be pre-enabled at startup, e.g. SHOPFLOW_FAULTS=slow_query,n_plus_one.
 var registry = app.Services.GetRequiredService<FaultRegistry>();
+_ = app.Services.GetRequiredService<RuntimeConfig>(); // subscribes to fault changes before any are set
 foreach (var name in (app.Configuration["SHOPFLOW_FAULTS"] ?? "").Split(',', StringSplitOptions.RemoveEmptyEntries | StringSplitOptions.TrimEntries))
 {
     registry.Set(FaultRegistry.TryParseWireName(name, out var kind) ? kind : throw new InvalidOperationException($"Unknown fault '{name}'"), true);
@@ -49,6 +52,7 @@ await DbInitializer.InitializeAsync(
 
 app.MapVigilHealth();
 app.MapFaultEndpoints();
+app.MapConfigEndpoints();
 app.MapOrderEndpoints();
 await app.RunAsync();
 

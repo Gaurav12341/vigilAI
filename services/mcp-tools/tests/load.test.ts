@@ -2,7 +2,7 @@ import { mkdtempSync, readFileSync, writeFileSync } from "node:fs";
 import { tmpdir } from "node:os";
 import { join, resolve } from "node:path";
 import { afterEach, describe, expect, it } from "vitest";
-import { LoadRunner, parseSummary, SCENARIOS } from "../src/load-runner.js";
+import { LoadRunner, parseSummary, readDurationSamples, SCENARIOS } from "../src/load-runner.js";
 import { connect, testConfig, testDeps, type Connected } from "./helpers.js";
 
 const FAKE_K6 = resolve(import.meta.dirname, "fixtures/fake-k6.mjs");
@@ -26,6 +26,7 @@ async function setup(marker = ""): Promise<{ mcp: Connected; dir: string }> {
     targetUrl: "http://shopflow:8080",
     maxVus: 20,
     maxDurationSeconds: 120,
+    maxSamples: 500,
   });
   return { mcp: await connect(testDeps({ cfg, load })), dir };
 }
@@ -79,6 +80,25 @@ describe("load tools", () => {
     expect(argv.slice(0, 6)).toEqual(["run", "--quiet", "--no-color", "--vus", "5", "--duration"]);
     expect(argv).toContain("BASE_URL=http://shopflow:8080");
     expect(argv.at(-1)).toBe(join(dir, "shopflow-traffic.js"));
+  });
+
+  it("returns per-request duration samples only when asked", async () => {
+    const { mcp, dir } = await setup();
+    current = mcp;
+    const start = await mcp.call("load.start_run", { scenario: "shopflow-traffic" });
+    const runId = start.json["runId"] as string;
+    const done = await waitDone(mcp, runId);
+    expect(done["sampleCount"]).toBe(1234);
+    expect(done).not.toHaveProperty("samplesMs");
+
+    const withSamples = await mcp.call("load.get_run", { runId, includeSamples: true });
+    const samples = withSamples.json["samplesMs"] as number[];
+    expect(samples).toHaveLength(500); // capped, an even subsample in time order
+    expect(samples[0]).toBe(1);
+    expect(samples.at(-1)).toBeLessThanOrEqual(1 + 1233 * 0.25);
+    expect([...samples].sort((a, b) => a - b)).toEqual(samples);
+    const argv = JSON.parse(readFileSync(join(dir, "argv.json"), "utf8")) as string[];
+    expect(argv[argv.indexOf("--out") + 1]).toMatch(/^csv=.*samples\.csv$/);
   });
 
   it("returns the same run for a repeated idempotency key", async () => {
@@ -153,6 +173,30 @@ describe("load tools", () => {
     const r = await mcp.call("load.get_run", { runId: "6f1f8a3e-6a43-4f0e-9a51-0d9b1f3f6a10" });
     expect(r.isError).toBe(true);
     expect(r.text).toMatch(/unknown runId/);
+  });
+});
+
+describe("readDurationSamples", () => {
+  it("keeps only http_req_duration, subsamples evenly and rounds to 0.1 ms", async () => {
+    const dir = mkdtempSync(join(tmpdir(), "vigil-k6-csv-"));
+    const file = join(dir, "s.csv");
+    const rows = ["metric_name,timestamp,metric_value,check,error"];
+    for (let i = 0; i < 10; i++) {
+      rows.push(`http_req_duration,1,${String(i + 0.04)},,`, `http_req_waiting,1,999,,`);
+    }
+    writeFileSync(file, rows.join("\n"));
+    expect(await readDurationSamples(file, 100)).toEqual({
+      count: 10,
+      samples: [0, 1, 2, 3, 4, 5, 6, 7, 8, 9],
+    });
+    expect((await readDurationSamples(file, 5)).samples).toEqual([0, 2, 4, 6, 8]);
+  });
+
+  it("returns nothing for a file without the expected header", async () => {
+    const dir = mkdtempSync(join(tmpdir(), "vigil-k6-csv-"));
+    const file = join(dir, "s.csv");
+    writeFileSync(file, "a,b\n1,2\n");
+    expect(await readDurationSamples(file, 10)).toEqual({ count: 0, samples: [] });
   });
 });
 

@@ -1,24 +1,23 @@
 using System.Collections.Concurrent;
 using Npgsql;
-using Shopflow.Faults;
+using Shopflow.Config;
 
 namespace Shopflow.Data;
 
 /// <summary>
-/// Hands out the NpgsqlDataSource for the current pool size. Normally the configured pool
-/// (DB_POOL_SIZE, default 20); with the bad_pool_size fault, a pool capped at <c>size</c>.
-/// DB_POOL_SIZE is also the knob perf-agent tunes in Phase 6.
+/// Hands out the NpgsqlDataSource for the current pool size: the live DB_POOL_SIZE from
+/// <see cref="RuntimeConfig"/> (environment value by default; the bad_pool_size fault deploys a
+/// bad one, and apply_config changes it). DB_POOL_SIZE is the knob perf-agent tunes (Phase 6).
 /// </summary>
-public sealed class DataSourceProvider(IConfiguration config, FaultRegistry faults) : IAsyncDisposable
+public sealed class DataSourceProvider(IConfiguration config, RuntimeConfig runtime) : IAsyncDisposable
 {
     private readonly ConcurrentDictionary<int, NpgsqlDataSource> _sources = new();
     private readonly string _connectionString = config.GetConnectionString("Shopflow")
         ?? throw new InvalidOperationException("ConnectionStrings:Shopflow is required.");
 
-    public int ConfiguredPoolSize { get; } = config.GetValue("DB_POOL_SIZE", 20);
+    public int ConfiguredPoolSize => runtime.Default(RuntimeConfig.DbPoolSize);
 
-    public int CurrentPoolSize =>
-        faults.IsEnabled(FaultKind.BadPoolSize) ? faults.GetInt(FaultKind.BadPoolSize, "size") : ConfiguredPoolSize;
+    public int CurrentPoolSize => runtime.Get(RuntimeConfig.DbPoolSize);
 
     public NpgsqlDataSource Current => For(CurrentPoolSize);
 

@@ -47,15 +47,18 @@ export function registerLoadTools(r: ToolRegistrar, cfg: Config, runner: LoadRun
     title: "Get load test result",
     description:
       "Status of a load run; when finished, the k6 summary: request count and rate, failure " +
-      "rate, checks, and http_req_duration avg/min/med/max/p90/p95/p99 in ms.",
-    input: z.object({ runId: z.uuid() }),
-    handler: ({ runId }) => {
+      "rate, checks, and http_req_duration avg/min/med/max/p90/p95/p99 in ms. With " +
+      "includeSamples, also samplesMs: per-request durations (an even subsample in time order, " +
+      "at most LOAD_MAX_SAMPLES) for statistical comparison of runs.",
+    input: z.object({ runId: z.uuid(), includeSamples: z.boolean().optional() }),
+    handler: ({ runId, includeSamples }) => {
       const run = runner.get(runId);
       if (!run)
         throw new ToolError(
           `unknown runId ${runId} (runs are kept in memory; it may have expired)`,
         );
-      return Promise.resolve({ ...run });
+      if (!includeSamples || run.status === "running") return Promise.resolve({ ...run });
+      return Promise.resolve({ ...run, samplesMs: runner.samplesOf(runId) ?? [] });
     },
   });
 }

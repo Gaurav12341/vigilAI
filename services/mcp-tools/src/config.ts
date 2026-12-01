@@ -46,6 +46,8 @@ const EnvSchema = z.object({
   LOAD_TARGET_URL: z.url().default("http://shopflow:8080"),
   LOAD_MAX_VUS: int(50),
   LOAD_MAX_DURATION_SECONDS: int(300),
+  /** Per-request durations kept per run (≈7 bytes each; must fit MAX_RESULT_BYTES). */
+  LOAD_MAX_SAMPLES: int(2_500, 10),
 
   // ---- guards
   MAX_RESULT_BYTES: int(32_768, 1024),
